@@ -119,10 +119,8 @@ task test:shaders SHADERS_BIN=/path/to/ntcharts/bin/ntcharts-shaders
 
 This test needs a hardware GPU, so it is opt-in. The normal test suite uses a small PNG client that pauses between upload chunks and checks GIF, MP4, and WebM for continuity without a GPU. A shader's startup and shutdown may legitimately show the plain background, so the check rejects only blank frames in the middle.
 
-### Flicker while an image is replaced
+### Replacing an image
 
-The pinned libghostty removes an image as soon as a chunked replacement starts, before the new one is complete. While recording, if displayed placeholder cells lose their image, ntrecord keeps showing the last frame for up to 250 ms and waits for the replacement. Clearing the placeholder cells ends the wait at once.
+libghostty keeps an image on screen while a chunked replacement with the same ID arrives, and swaps it when the last chunk lands, so recordings show no blank frames between chunks. A program that deletes an image before uploading its replacement shows the background in between, as it would in Ghostty.
 
-libghostty does not report uploads in progress, so deleting an image on purpose while its placeholder cells stay on screen gets the same short delay. An abandoned upload can never hold the recording indefinitely, and a screenshot always shows the terminal's current state.
-
-Synchronized output (mode 2026) is honored: a half-drawn frame is kept out of the recording, with a one-second timeout in case the program never finishes. In deterministic mode both that timeout and the image delay above run on the recorded clock, as they do for `ntrecord render`.
+Synchronized output (mode 2026) is honored: a half-drawn frame is kept out of the recording, with a one-second timeout in case the program never finishes. In deterministic mode that timeout runs on the recorded clock, as it does for `ntrecord render`.

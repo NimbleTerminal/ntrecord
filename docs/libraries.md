@@ -83,9 +83,8 @@ later writes and after `Close`; copy pixels before editing. `Write` consumes its
 input synchronously. `TakeReplies` drains terminal replies into a caller-owned
 slice; a caller connecting a live process can forward those bytes to its PTY.
 `FrameAfter` uses a relative clock for reproducible cursor timing. `FrameAt` uses
-an explicit time. `CaptureFrameAfter` additionally applies image-replacement
-smoothing; `RenderHeldAfter` reports synchronized-output holds for a recorder to
-honor. Raw `Frame`/`FrameAt` snapshots can show an in-progress update.
+an explicit time. `RenderHeldAfter` reports synchronized-output holds for a
+recorder to honor. Raw `Frame`/`FrameAt` snapshots can show an in-progress update.
 
 `ProgramStatuses()` returns an independent OSC 7501 snapshot sorted by record ID.
 Each `render.ProgramStatus` contains `ID`, `State`, `Kind`, `App`, `Title`,

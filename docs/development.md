@@ -34,7 +34,7 @@ go run . examples/text.tape
 
 ### Pins
 
-Native setup downloads and builds Ghostty commit `5813c9461d5af78b6307a1254d00b1bc190eaccd` (libghostty-vt 1.0) under `.deps/`. The Go binding is pinned in `go.mod` to commit `b13f277ddcb2` (pseudo-version `v0.0.0-20261107144202-b13f277ddcb2`), matching its CMake pin. Update the two together. Run `task deps` after changing the native pin to rebuild an existing installation. After a bump, run `task terminfo` to regenerate the embedded `xterm-ghostty` terminfo entry from the same Ghostty revision. It needs `tic` from ncurses, and a test fails if the entry and its source disagree.
+Native setup downloads and builds Ghostty commit `eab9d18bcf61cf4899616fdc6ece62db7914f26d` (libghostty-vt 1.0) under `.deps/`. The Go binding is pinned in `go.mod` to commit `cb560b30038f` (pseudo-version `v0.0.0-20261210190507-cb560b30038f`), matching its CMake pin. Update the two together. Run `task deps` after changing the native pin to rebuild an existing installation. After a bump, run `task terminfo` to regenerate the embedded `xterm-ghostty` terminfo entry from the same Ghostty revision. It needs `tic` from ncurses, and a test fails if the entry and its source disagree.
 
 Tool versions, the source revision, and archive checksums are pinned in `scripts/native-common.sh` and `scripts/bootstrap-tools.sh`.
 

@@ -7,6 +7,20 @@
 - Press Ctrl-C twice within one second during a live terminal recording to stop
   and save it. A single Ctrl-C still interrupts the recorded program.
 
+### Changed
+
+- Update the terminal engine to a newer `libghostty-vt` 1.0 build. A Kitty image
+  replaced by a chunked upload stays on screen until the new image is complete,
+  and the embedded `xterm-ghostty` terminfo description now reads "Ghostty
+  terminal emulator".
+- Recordings no longer hold the previous frame for up to 250 ms when an image
+  disappears; libghostty now covers chunked replacements itself.
+
+### Removed
+
+- `render.Renderer.CaptureFrameAt` and `CaptureFrameAfter`. Use `FrameAt` and
+  `FrameAfter`.
+
 ## `v0.3.0` (2026-11-07)
 
 ### Changed

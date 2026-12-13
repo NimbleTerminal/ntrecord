@@ -150,7 +150,7 @@ func (p *Replay) sample(at time.Duration, final bool) error {
 	if !final && p.renderer.RenderHeldAfter(at) {
 		return nil
 	}
-	frame, err := p.renderer.CaptureFrameAfter(at)
+	frame, err := p.renderer.FrameAfter(at)
 	if err != nil {
 		return err
 	}

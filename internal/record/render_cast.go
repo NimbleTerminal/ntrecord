@@ -126,7 +126,7 @@ func RenderCast(ctx context.Context, src io.Reader, c tape.Config) error {
 		}
 		frame := previous
 		if frame == nil || !r.RenderHeldAfter(pos) || eof && pos >= end {
-			frame, err = r.CaptureFrameAfter(pos)
+			frame, err = r.FrameAfter(pos)
 			pendingOutput = false
 		}
 		if err != nil {

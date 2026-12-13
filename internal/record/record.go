@@ -263,7 +263,7 @@ func Run(parent context.Context, opts Options) error {
 		if !final && r.RenderHeld(now) {
 			return nil
 		}
-		frame, err := r.CaptureFrameAt(now)
+		frame, err := r.FrameAt(now)
 		if err != nil {
 			return err
 		}
@@ -295,19 +295,14 @@ func Run(parent context.Context, opts Options) error {
 				step = min(d, render.BlinkHalfPeriod-recorded%render.BlinkHalfPeriod)
 			}
 			// As realtime does, keep the last picture through a synchronized
-			// update or an image replacement, on the recorded clock; a held
-			// picture is sampled again each period until it is released.
-			current, err := r.FrameAfter(recorded)
+			// update, on the recorded clock; a held picture is sampled again
+			// each period until it is released.
+			frame, err := r.FrameAfter(recorded)
 			if err != nil {
 				return err
 			}
-			frame := current
-			if lastEmitted != nil && r.RenderHeldAfter(recorded) {
+			if lastEmitted != nil && r.RenderHeldAfter(recorded) && frame != lastEmitted {
 				frame = lastEmitted
-			} else if frame, err = r.CaptureFrameAfter(recorded); err != nil {
-				return err
-			}
-			if frame != current {
 				step = min(step, period)
 			}
 			if err = encoder.Add(captureCtx, frame, step); err != nil {
