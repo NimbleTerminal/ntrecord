@@ -148,7 +148,7 @@ The release workflow packages pull requests that change the packaging, and it ca
 
 To publish a release, with `main` pushed and its `test` run green:
 
-1. In `CHANGELOG.md`, rename `Unreleased` to the version and date, such as ``## `v0.2.0` (2026-10-17)``, and add an empty `Unreleased` above it. Commit and push, and wait for `test` to pass.
+1. In `CHANGELOG.md`, rename `Unreleased` to the version and date, such as ``## `v0.2.0` (2026-10-17)``. Don't leave an empty `Unreleased` heading; the next change adds it back. Commit and push, and wait for `test` to pass.
 2. Tag that commit and push the tag:
 
    ```sh

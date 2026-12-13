@@ -1,6 +1,6 @@
 # `ntrecord` CHANGELOG
 
-## Unreleased
+## `v0.4.0` (2026-12-13)
 
 ### Added
 
@@ -20,6 +20,11 @@
 
 - `render.Renderer.CaptureFrameAt` and `CaptureFrameAfter`. Use `FrameAt` and
   `FrameAfter`.
+
+### Development
+
+- Update `golang.org/x/image`, `golang.org/x/sys`, `golang.org/x/term`, and
+  `golang.org/x/text`.
 
 ## `v0.3.0` (2026-11-07)
 
