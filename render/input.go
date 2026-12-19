@@ -177,7 +177,7 @@ func (r *Renderer) Text(scope string) (string, error) {
 		if e != nil {
 			return "", e
 		}
-		s := strings.TrimRight(string(b), " ")
+		s := strings.TrimRight(blankPlaceholders(string(b)), " ")
 		if scope == "Line" && cursor.ViewportHasValue && y == int(cursor.ViewportY) {
 			return s, nil
 		}

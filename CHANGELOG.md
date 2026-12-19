@@ -12,7 +12,8 @@
   tape. `--interactive` records a person driving instead. Every revision's
   screen is kept as made (`screen --rev`), and `events --frames` streams each
   one. Session files are private (0600). Kitty images shown through Unicode
-  placeholders read as blank cells and are listed by `images`. `ctl resize`
+  placeholders read as blank cells and are listed by `images`; tape waits and
+  `.txt` outputs read them as blank too. `ctl resize`
   resizes the terminal; `--interactive` sessions take and follow your
   terminal's size. `ctl scrollback` reads the history above the screen.
   Input ops take `--settle D` (and `ntrecord live --settle D`), the longest to
