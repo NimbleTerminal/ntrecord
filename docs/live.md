@@ -1,0 +1,148 @@
+# Live mode: the control protocol
+
+`ntrecord live -- <program>` runs a program on a PTY with a local control
+socket. `ntrecord ctl` is a client for it; any program can speak the protocol
+directly. The tape language stays VHS-compatible; this protocol is separate and
+more expressive (`export tape` is where the two meet).
+
+## Starting a session
+
+```
+ntrecord live [--socket PATH] [--info PATH] [--dir DIR] [--cols N] [--rows N]
+              [--theme NAME] [--font-size N] [--keyframe-every D] [--interactive]
+              [--exit-with-program] -- <program> [args...]
+```
+
+- A server removes its socket when it stops, only if the file is still its own:
+  a new `live` may already be listening at the same path.
+- The socket lives in a private directory (`$XDG_RUNTIME_DIR/ntrecord`, else a new
+  temp directory) unless `--socket` names one. The socket is mode 0600; a socket
+  in a directory that isn't yours, or that others can write to, is refused. A
+  leftover socket with no listener is replaced; one with a listener is refused.
+- `--info` gets `{"socket","pid","dir","session"}` once the server is ready.
+- `live` serves until a client sends `stop`, it gets SIGINT/SIGTERM, or (with
+  `--exit-with-program`, implied by `--interactive`) the program exits.
+  Requests in flight when it stops still get their responses. On SIGINT/SIGTERM
+  it ends the program first, so `events` streams deliver the exit; a `stop`
+  whose client hangs up before the answer still stops the server. It prints `socket:`, `dir:` and,
+  at the end, `exit:`; the program's exit status is also in `session.json`.
+- The size is fixed for the session's life.
+
+## Wire format
+
+One JSON object per line each way. A request has an `id`, an `op`, and the op's
+arguments as other top-level fields; unknown fields are an error. A response is
+`{"id","ok","result"}` or `{"id","ok":false,"error":{"code","message"}}`.
+Each connection handles one request at a time, in order; several connections
+may be open, and their requests interleave. Durations are Go strings: `"300ms"`.
+
+Protocol name: `ntrecord.live/v1`.
+
+## Revisions
+
+Every **visible** change bumps `rev`: cell text or style, cursor position or
+visibility, title, alternate screen, image placements, or program status.
+Output that changes nothing visible (a spinner redrawing the same frame) does
+not.
+
+Each revision's state (text, style runs, cursor, title, alternate screen) is
+kept as it was when the revision was made, for the last 256 revisions. `screen`
+with `rev`, `diff` and `events` read from that history, so a client can always
+get the exact frame for a revision it was told about while it is kept. A rev
+older than that is `rev_expired`; one that hasn't happened yet is
+`bad_request` (for `screen`, `diff` and `events` alike). Past revisions keep whole rows: a column region needs the
+current screen (omit `rev`).
+
+## Frames
+
+`events` with `frames` (or `cells`, which adds style runs) puts the frame in
+every `rev` event, so a viewer can follow the screen without asking for it.
+Every revision is sent, in order. A slow consumer is never skipped silently:
+revisions it missed are sent from history, and any no longer kept are reported
+as `{"event":"gap","from":A,"to":B}`; fetch nothing for those, take the next
+frame. `since` replays every kept revision after the one given (a reconnecting
+viewer passes the last rev it saw; `since: 0` replays all that are kept);
+without `since` the stream starts with the current revision (rev 0 on a blank
+screen, so a viewer can draw at once). A `since` later than the current
+revision is `bad_request`. A gap event's `rev` is the revision current when it
+was sent. The stream ends after the `exit` event;
+subscribing after the program has exited gets the exit at once.
+
+## Ops
+
+| Op | Arguments | Result |
+|---|---|---|
+| `hello` | | `protocol`, `session`, `program`, `cols`, `rows`, `started`, `interactive` |
+| `screen` | `rev` (a past revision), `scope` (`Screen`\|`Line`), `region` {`row`,`col`,`rows`,`cols`} (the whole rectangle inside the screen, else `bad_request`), `cells` | `rev`, `lines`, `runs` (with `cells`: {`col`,`len`,`text`,`style` {`fg`,`bg`,`bold`,...}}, colors as in keyframes), `cursor` {`row`,`col`,`visible`}, `title`, `alt_screen`, `cols`, `rows` |
+| `diff` | `since` | `rev`, `changed` {line index: text}; `rev_expired` if `since` is too old (the result then holds the whole screen) |
+| `shot` | `path` | `path` of a PNG of the current frame, Kitty images included (default: `<dir>/shots/`) |
+| `images` | | `images`: Kitty placements (`id`, `row`, `col`, `rows`, `cols`, `pixel_width`, `pixel_height`, `hash`) |
+| `status` | | `statuses`: OSC 7501 program statuses (working and blocked ones are cleared when the program exits) |
+| `key` | `keys` (names or chords: `Down`, `Ctrl+C`, `Shift+Tab`, `F5`), `repeat`, `interval`; every name is checked first, so `unknown_key` means nothing was sent | `rev` |
+| `type` | `text`, `interval` | `rev` |
+| `paste` | `text` | `rev` (bracketed paste when the program enabled it) |
+| `mouse` | `action` (`click`\|`down`\|`up`\|`move`\|`scroll`), `row`, `col`, `button`, `delta` | `rev`; `mouse_off` if the program hasn't enabled mouse reporting |
+| `wait` | one of `text` (regexp, with `scope`/`region`), `stable` (duration), `status` {`state`,`app`,`id`,`kind`}, `exit`; plus `timeout` (default 30s); a region outside the screen is `bad_request` | `rev`, `matched`, `exit` |
+| `keyframe` | | `path`, `rev` |
+| `mark` | `note` | `rev`; a labelled marker in the cast |
+| `events` | `since`, `frames`, `cells` | the connection becomes a stream of `{"event":"rev"\|"gap"\|"exit","rev","t","exit","from","to"}` lines; with `frames`, rev events add `lines`, `cursor`, `title`, `alt_screen` (and `runs` with `cells`) |
+| `export` | `format` (`tape`), `path`; refused for `--interactive` sessions (the person's input is only in the cast) | `path` |
+| `stop` | `signal` (`HUP` default, `INT`, `TERM`, `KILL`): sent to the program and its session, which get 2s to exit before the hangup | `exit` |
+
+Input ops (`key`, `type`, `paste`, `mouse`) return `read_only` in an
+`--interactive` session. After an input op the server waits briefly (up to a
+second) for the screen to settle, so the control log records what it produced.
+
+`wait` returns as soon as its condition holds, including for text already on
+screen. `stable` measures from the later of the last change and the wait's
+start. A wait ends with `timeout` (the message names the pattern and quotes the
+last screen) or `exited` when the program ends first.
+
+## Error codes
+
+`timeout`, `exited`, `bad_request`, `unknown_key`, `rev_expired`, `read_only`,
+`mouse_off`, `internal`.
+
+## Artifacts (the session directory)
+
+The session directory is created 0700 and every file in it 0600: the cast and
+the control log hold every keystroke, including passwords typed at a prompt
+that doesn't echo. Exported tapes are written 0600 too.
+
+```
+session.json     session id, program, size, theme, start, end, exit status
+session.cast     asciicast v3: output ("o"), input ("i"), markers ("m")
+control.jsonl    every request and response: t, conn, id, op, args, ok, error,
+                 rev_before, rev_after, and screen_after for input ops
+keyframes/       NNNNNN.json and NNNNNN.ansi, periodic (--keyframe-every) and on demand
+keyframes/images/<sha256>.png   each image once
+shots/           screenshots taken without a path
+```
+
+## Keyframes
+
+A keyframe is a self-contained snapshot that doesn't depend on the terminal
+engine:
+
+```json
+{"v":1,"rev":812,"t":12.48,"cols":120,"rows":36,
+ "cursor":{"row":3,"col":10,"visible":true},"title":"app","alt_screen":true,
+ "lines":["..."],
+ "runs":[[{"col":0,"len":4,"text":"Goal","fg":{"idx":1},"bold":true}]],
+ "images":[{"id":7,"row":2,"col":40,"rows":12,"cols":30,"hash":"sha256:..."}],
+ "status":[...]}
+```
+
+Colors are as the program set them: `{"idx":N}` for a palette color,
+`{"rgb":"#rrggbb"}` for a direct color, absent for the default, so a viewer can
+apply its own theme. The `.ansi` file redraws the text and styles from scratch on
+a terminal of the same size (no alternate screen, no images).
+
+## Tape export
+
+`export tape PATH` writes a VHS tape that replays an agent's session: it types
+`clear && exec <program>` into a hidden bash, turns `key`, `type` and `paste`
+into key and `Type` commands, waits after each for a line that input made
+appear, turns `wait text` into `Wait+Screen`/`Wait+Line`, `shot` into
+`Screenshot`, and leaves comments for what tapes can't express (mouse,
+`wait stable`). Human (`--interactive`) sessions aren't exported.

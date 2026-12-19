@@ -1,6 +1,6 @@
 ---
 name: ntrecord
-description: Record, script, and render terminal sessions with ntrecord (a VHS-compatible recorder). Use when the user wants a GIF, MP4, WebM, asciicast (.cast), or screenshot of a CLI/TUI demo, a `.tape` file written or debugged, a deterministic or golden-file terminal recording, a recording that includes Kitty graphics, or a `.cast` converted to video.
+description: Record, script, and render terminal sessions with ntrecord (a VHS-compatible recorder), and drive a running TUI live. Use when the user wants a GIF, MP4, WebM, asciicast (.cast), or screenshot of a CLI/TUI demo, a `.tape` file written or debugged, a deterministic or golden-file terminal recording, a recording that includes Kitty graphics, a `.cast` converted to video, or to use, test or inspect a terminal app interactively (press keys, read the screen, wait for output) with ntrecord live and ntrecord ctl.
 ---
 
 # ntrecord: terminal recordings you can script and check
@@ -132,6 +132,42 @@ ntrecord render session.cast -o s.mp4 -fps 30 -speed 2 -theme "Dracula"
   cannot output `.cast`.
 - Keystrokes, env vars and command metadata are not stored in a cast, but
   everything the program prints (including echoed secrets) is.
+
+## Driving a TUI live (ntrecord live, ntrecord ctl)
+
+To *use* a terminal app step by step (an agent exploring it, a test poking
+it), start it under `ntrecord live` and drive it with `ntrecord ctl`. Everything
+is recorded in the session directory: `session.cast` (output, input and
+markers), `control.jsonl` (every request) and `keyframes/`.
+
+```sh
+ntrecord live --info /tmp/s.json --dir ./session --cols 120 --rows 36 -- ./my-tui &
+ntrecord ctl --info /tmp/s.json wait --text 'Ready' --timeout 10s
+ntrecord ctl --info /tmp/s.json screen              # the screen as text
+ntrecord ctl --info /tmp/s.json key Down Down Enter
+ntrecord ctl --info /tmp/s.json type 'search term'
+ntrecord ctl --info /tmp/s.json wait --stable 300ms # redraw finished
+ntrecord ctl --info /tmp/s.json shot ./step3.png    # includes Kitty images
+ntrecord ctl --info /tmp/s.json mark "found the goal panel"
+ntrecord ctl --info /tmp/s.json export tape replay.tape
+ntrecord ctl --info /tmp/s.json stop
+```
+
+- Wait before reading: `wait --text RE` (screen, `--line`, or `--region R,C,ROWS,COLS`),
+  `wait --stable D` (no visible change for D, even if the app keeps redrawing the
+  same frame), `wait --exit`. Default timeout 30s.
+- `screen --cells` adds style runs; `diff REV` lists lines changed since a revision
+  (every visible change bumps `rev`); `screen --rev N` shows revision N as it
+  was; `events --frames` streams every revision's screen.
+- Exit status: 0 ok, 1 the request failed, 2 bad invocation, exit status 3 means a
+  wait timed out. `--json` prints the raw response.
+- `--interactive` lets a person drive from this terminal while socket clients
+  observe (input ops are refused with `read_only`).
+- Errors you may see, verbatim:
+  - `wait timed out after 5s for /Ready/; last screen: ...`
+  - `socket PATH is in use by another ntrecord live session`
+  - `socket directory DIR is writable by others; use a private directory`
+- The protocol (JSON lines over the socket) is documented in `docs/live.md`.
 
 ## Fonts, Unicode, Kitty graphics
 
