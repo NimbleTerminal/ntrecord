@@ -13,8 +13,13 @@ import (
 // the root record. Title and Message are decoded plain text, never markup.
 // Values are owned by Go and remain valid after subsequent writes or Close.
 type ProgramStatus struct {
-	ID, State, Kind, App, Title, Message string
-	Progress                             int
+	ID       string `json:"id,omitempty"`
+	State    string `json:"state,omitempty"`
+	Kind     string `json:"kind,omitempty"`
+	App      string `json:"app,omitempty"`
+	Title    string `json:"title,omitempty"`
+	Message  string `json:"message,omitempty"`
+	Progress int    `json:"progress,omitempty"`
 }
 
 // ProgramStatuses returns an independent snapshot sorted by ID. App includes
