@@ -18,7 +18,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/creack/pty"
 	"nimbleterminal.dev/ntrecord/internal/renderconfig"
 	"nimbleterminal.dev/ntrecord/internal/tape"
 	"nimbleterminal.dev/ntrecord/internal/terminfo"
@@ -104,23 +103,11 @@ func Run(parent context.Context, opts Options) error {
 		speed = 1
 	}
 	period := time.Duration(float64(time.Second) / rate)
-	// The recorded program's terminfo lives in a private directory, removed when
-	// the recording ends. If it cannot be made, the program gets xterm-256color.
-	terminfoDir, err := os.MkdirTemp("", "ntrecord-terminfo-")
-	if err == nil {
-		defer os.RemoveAll(terminfoDir)
-		if err = terminfo.Install(terminfoDir); err != nil {
-			terminfoDir = ""
-		}
-	} else {
-		terminfoDir = ""
+	env, cleanupEnv, err := prepareEnv(opts.Config)
+	if err != nil {
+		return err
 	}
-	env := recordingEnv(opts.Config, terminfoDir)
-	for _, program := range opts.Config.Require {
-		if _, err := lookPath(program, env); err != nil {
-			return fmt.Errorf("Require %s: %w", program, err)
-		}
-	}
+	defer cleanupEnv()
 	encoder, err := newOutputs(opts.Config, r)
 	if err != nil {
 		return err
@@ -128,32 +115,12 @@ func Run(parent context.Context, opts Options) error {
 	defer encoder.Abort()
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	args := opts.Command
-	if len(args) == 0 {
-		args = []string{opts.Config.Shell, "-i"}
-	}
-	executable, err := lookPath(args[0], env)
+	prog, err := startProgram(opts.Config, env, opts.Command, r.Cols, r.Rows, r.Width, r.Height)
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(executable, args[1:]...)
-	cmd.Env = env
-	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(r.Cols), Rows: uint16(r.Rows), X: uint16(r.Width), Y: uint16(r.Height)})
-	if err != nil {
-		return fmt.Errorf("start PTY: %w", err)
-	}
-	master, err := pollablePTY(ptmx)
-	_ = ptmx.Close()
-	if err != nil {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-		return fmt.Errorf("prepare PTY I/O: %w", err)
-	}
-	ptmx = master
+	ptmx, exit := prog.ptmx, prog.exit
 	castStart := time.Now()
-	exit := make(chan struct{})
-	var exitErr error
-	go func() { exitErr = cmd.Wait(); close(exit) }()
 	events := make(chan event, 32)
 	readDone := make(chan struct{})
 	go func() {
@@ -196,19 +163,8 @@ func Run(parent context.Context, opts Options) error {
 	}()
 	defer func() {
 		cancel()
-		// pty starts the program as the leader of its own session. Hang up the
-		// whole session as a closing terminal would, background jobs included,
-		// and give it a moment; then kill what is left. The leader gets only
-		// the terminal's SIGHUP: a second one cuts bash's cleanup short.
-		sid := cmd.Process.Pid
-		_ = ptmx.Close() // sends SIGHUP to the controlling foreground group
-		endSession(sid, syscall.SIGHUP)
-		select {
-		case <-exit:
-		case <-time.After(hangupGrace):
-		}
-		endSession(sid, syscall.SIGKILL)
-		_ = cmd.Process.Kill()
+		// pty starts the program as the leader of its own session; hang it up.
+		prog.hangup()
 		<-readDone
 		<-writeDone
 		// Wait always reaps the child, including a tape's still-running shell.
@@ -561,7 +517,7 @@ func Run(parent context.Context, opts Options) error {
 					// PTY EOF follows all final output bytes in the FIFO.
 					select {
 					case <-exit:
-						runErr = errors.Join(runErr, exitErr)
+						runErr = errors.Join(runErr, prog.exitErr)
 					case <-ctx.Done():
 						runErr = errors.Join(runErr, ctx.Err())
 					}
