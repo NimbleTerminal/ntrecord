@@ -12,5 +12,6 @@ How to install ntrecord, make a recording, script it, and get the result you wan
 - [How it looks](appearance/)
 - [Using your own font](fonts/)
 - [Output formats](formats/)
+- [Driving a program live](live/)
 - [Recording images](kitty/)
 - [When something goes wrong](troubleshooting/)

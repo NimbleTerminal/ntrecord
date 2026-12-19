@@ -1,5 +1,21 @@
 # `ntrecord` CHANGELOG
 
+## Unreleased
+
+### Added
+
+- `ntrecord live` runs a program with a local control socket, and `ntrecord ctl`
+  drives it: keys, typing, paste, mouse, the screen as text or styled cells,
+  screenshots, Kitty image placements, program status, and waits for text, a
+  quiet screen, a status or exit. Every session is recorded (a cast with input
+  and markers, a log of every request, and keyframes) and can be exported as a
+  tape. `--interactive` records a person driving instead. Every revision's
+  screen is kept as made (`screen --rev`), and `events --frames` streams each
+  one. Session files are private (0600).
+- `render`: `Cells`, `Cursor`, `Title`, `AltScreen`, `Placements`,
+  `PlacementImage`, `VisibleState`, `VisibleHash` and `Mouse`.
+- `asciicast`: `Writer.Input` and `Writer.Marker`.
+
 ## `v0.4.0` (2026-12-13)
 
 ### Added
