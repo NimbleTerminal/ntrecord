@@ -1,0 +1,295 @@
+package live
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+type exportLine struct {
+	T           float64         `json:"t"`
+	Op          string          `json:"op"`
+	Args        json.RawMessage `json:"args"`
+	OK          bool            `json:"ok"`
+	ScreenAfter []string        `json:"screen_after"`
+}
+
+type exportSession struct {
+	Program []string `json:"program"`
+	Cols    int      `json:"cols"`
+	Rows    int      `json:"rows"`
+	Theme   string   `json:"theme"`
+}
+
+// ExportTape writes a VHS tape that replays an agent's session from dir
+// (session.json and control.jsonl). The program starts with its screen
+// cleared; after each input the tape waits for a line that input made appear,
+// so the replay is reliable at any speed. Ops with no tape equivalent become
+// comments.
+func ExportTape(dir string, w io.Writer) error {
+	var sess exportSession
+	data, err := os.ReadFile(filepath.Join(dir, "session.json"))
+	if err != nil {
+		return fmt.Errorf("export: %w", err)
+	}
+	if err := json.Unmarshal(data, &sess); err != nil {
+		return fmt.Errorf("export: session.json: %w", err)
+	}
+	f, err := os.Open(filepath.Join(dir, "control.jsonl"))
+	if err != nil {
+		return fmt.Errorf("export: %w", err)
+	}
+	defer f.Close()
+	var b strings.Builder
+	b.WriteString("# Exported from an ntrecord live session.\n")
+	b.WriteString("Set Shell bash\n")
+	fmt.Fprintf(&b, "Set Columns %d\nSet Rows %d\n", sess.Cols, sess.Rows)
+	if sess.Theme != "" {
+		writeQuoted(&b, "Set Theme ", sess.Theme)
+	}
+	b.WriteString("Set TypingSpeed 10ms\nHide\n")
+	quoted := make([]string, len(sess.Program))
+	for i, a := range sess.Program {
+		quoted[i] = shellQuote(a)
+	}
+	writeType(&b, "clear && exec "+strings.Join(quoted, " "))
+	b.WriteString("Enter\n")
+	shown := false
+	show := func(afterWait bool) {
+		if shown {
+			return
+		}
+		if !afterWait {
+			b.WriteString("Sleep 500ms\n")
+		}
+		b.WriteString("Show\n")
+		shown = true
+	}
+	var prev []string
+	shots := 0
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64*1024), 8<<20)
+	for sc.Scan() {
+		var e exportLine
+		if json.Unmarshal(sc.Bytes(), &e) != nil || !e.OK {
+			continue
+		}
+		switch e.Op {
+		case "wait":
+			var a WaitArgs
+			json.Unmarshal(e.Args, &a)
+			switch {
+			case strings.ContainsAny(a.Text, "\r\n"):
+				fmt.Fprintf(&b, "# wait /%s/ (spans lines; no tape equivalent)\n", strings.NewReplacer("\r", `\r`, "\n", `\n`).Replace(a.Text))
+			case a.Text != "":
+				cmd := "Wait+Screen"
+				if a.Scope == "Line" {
+					cmd = "Wait+Line"
+				}
+				fmt.Fprintf(&b, "%s@%s /%s/\n", cmd, tapeTimeout(a.Timeout), escapeSlash(a.Text))
+				show(true)
+			case a.Stable > 0:
+				fmt.Fprintf(&b, "# wait stable %s (no tape equivalent)\n", time.Duration(a.Stable))
+			case a.Exit:
+				b.WriteString("# wait exit (no tape equivalent)\n")
+			default:
+				b.WriteString("# wait status (not exported)\n")
+			}
+		case "key":
+			show(false)
+			var a KeyArgs
+			json.Unmarshal(e.Args, &a)
+			writeKeys(&b, a)
+			prev = waitForNew(&b, prev, e.ScreenAfter)
+		case "type":
+			show(false)
+			var a TypeArgs
+			json.Unmarshal(e.Args, &a)
+			writeType(&b, a.Text)
+			prev = waitForNew(&b, prev, e.ScreenAfter)
+		case "paste":
+			show(false)
+			var a PasteArgs
+			json.Unmarshal(e.Args, &a)
+			b.WriteString("# pasted:\n")
+			writeType(&b, a.Text)
+			prev = waitForNew(&b, prev, e.ScreenAfter)
+		case "mouse":
+			var a MouseArgs
+			json.Unmarshal(e.Args, &a)
+			fmt.Fprintf(&b, "# mouse %s at row %d col %d (no tape equivalent)\n", a.Action, a.Row, a.Col)
+		case "shot":
+			shots++
+			fmt.Fprintf(&b, "Screenshot shot%d.png\n", shots)
+		case "mark":
+			var a MarkArgs
+			json.Unmarshal(e.Args, &a)
+			fmt.Fprintf(&b, "# mark: %s\n", strings.ReplaceAll(a.Note, "\n", " "))
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return err
+	}
+	show(false)
+	b.WriteString("Sleep 500ms\n")
+	_, err = io.WriteString(w, b.String())
+	return err
+}
+
+func tapeTimeout(d Duration) string {
+	if d <= 0 {
+		return "10s"
+	}
+	return time.Duration(d).String()
+}
+
+// escapeSlash escapes the slashes that would end a tape regex literal,
+// leaving ones already escaped alone.
+func escapeSlash(re string) string {
+	var b strings.Builder
+	for i := 0; i < len(re); i++ {
+		switch c := re[i]; {
+		case c == '\\' && i+1 < len(re):
+			b.WriteByte(c)
+			i++
+			b.WriteByte(re[i])
+		case c == '/':
+			b.WriteString(`\/`)
+		default:
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
+}
+
+// waitForNew waits for the first line the input made appear; with none, it
+// pauses briefly. It returns the screen to compare the next input against.
+func waitForNew(b *strings.Builder, prev, after []string) []string {
+	if after == nil {
+		b.WriteString("Sleep 300ms\n")
+		return prev
+	}
+	seen := map[string]bool{}
+	for _, l := range prev {
+		seen[strings.TrimSpace(l)] = true
+	}
+	for _, l := range after {
+		l = strings.TrimSpace(l)
+		if l != "" && !seen[l] {
+			fmt.Fprintf(b, "Wait+Screen@10s /%s/\n", escapeSlash(regexp.QuoteMeta(l)))
+			return after
+		}
+	}
+	b.WriteString("Sleep 300ms\n")
+	return after
+}
+
+var tapeKeys = map[string]bool{"Enter": true, "Tab": true, "Space": true, "Backspace": true, "Delete": true, "Insert": true,
+	"Escape": true, "Home": true, "End": true, "Up": true, "Down": true, "Left": true, "Right": true, "PageUp": true, "PageDown": true}
+
+func writeKeys(b *strings.Builder, a KeyArgs) {
+	repeat := max(a.Repeat, 1)
+	at := ""
+	if a.Interval > 0 {
+		at = "@" + time.Duration(a.Interval).String()
+	}
+	if repeat > 1 && len(a.Keys) == 1 && tapeKey(a.Keys[0]) {
+		fmt.Fprintf(b, "%s%s %d\n", a.Keys[0], at, repeat)
+		return
+	}
+	for i := 0; i < repeat; i++ {
+		for _, k := range a.Keys {
+			if tapeKey(k) {
+				fmt.Fprintf(b, "%s%s\n", k, at)
+			} else if utf8.RuneCountInString(k) == 1 {
+				writeType(b, k)
+			} else {
+				fmt.Fprintf(b, "# key %s (no tape equivalent)\n", k)
+			}
+		}
+	}
+}
+
+func tapeKey(k string) bool {
+	if tapeKeys[k] {
+		return true
+	}
+	if n, err := strconv.Atoi(strings.TrimPrefix(k, "F")); err == nil && strings.HasPrefix(k, "F") && k[1] != '0' {
+		return n >= 1 && n <= 25
+	}
+	parts := strings.Split(k, "+")
+	if len(parts) < 2 {
+		return false
+	}
+	for _, m := range parts[:len(parts)-1] {
+		if m != "Ctrl" && m != "Alt" && m != "Shift" {
+			return false
+		}
+	}
+	last := parts[len(parts)-1]
+	return tapeKeys[last] || utf8.RuneCountInString(last) == 1
+}
+
+// writeType writes Type commands for text: newlines become Enter, and each
+// literal uses a delimiter it does not contain, splitting where a stretch
+// would contain all three.
+func writeType(b *strings.Builder, text string) {
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+	for i, line := range strings.Split(text, "\n") {
+		if i > 0 {
+			b.WriteString("Enter\n")
+		}
+		for _, seg := range splitForQuotes(line) {
+			writeQuoted(b, "Type ", seg)
+		}
+	}
+}
+
+func splitForQuotes(s string) []string {
+	var out []string
+	var cur strings.Builder
+	have := map[rune]bool{}
+	for _, r := range s {
+		if r == '"' || r == '\'' || r == '`' {
+			if !have[r] && len(have) == 2 {
+				out = append(out, cur.String())
+				cur.Reset()
+				have = map[rune]bool{}
+			}
+			have[r] = true
+		}
+		cur.WriteRune(r)
+	}
+	if cur.Len() > 0 {
+		out = append(out, cur.String())
+	}
+	return out
+}
+
+func writeQuoted(b *strings.Builder, prefix, s string) {
+	if s == "" {
+		return
+	}
+	for _, d := range []string{`"`, `'`, "`"} {
+		if !strings.Contains(s, d) {
+			fmt.Fprintf(b, "%s%s%s%s\n", prefix, d, s, d)
+			return
+		}
+	}
+}
+
+func shellQuote(s string) string {
+	if s != "" && strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./=:@,+") == "" {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
