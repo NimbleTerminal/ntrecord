@@ -38,7 +38,7 @@ func OpenLog(path string) (*Log, error) {
 type logLine struct {
 	T           float64         `json:"t"`
 	Conn        int             `json:"conn"`
-	ID          int             `json:"id"`
+	ID          json.RawMessage `json:"id,omitempty"`
 	Op          string          `json:"op"`
 	Args        json.RawMessage `json:"args,omitempty"`
 	OK          bool            `json:"ok"`

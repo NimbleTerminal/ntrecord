@@ -60,13 +60,36 @@ for `Shot` and `Export` are made absolute in the client's working directory.
 
 ## Wire format
 
-One JSON object per line each way. A request has an `id`, an `op`, and the op's
-arguments as other top-level fields; unknown fields are an error. A response is
+One JSON object per line each way. A request has an `op`, an optional `id` (a
+number or a string, echoed exactly in the response), and the op's arguments as
+other top-level fields; unknown fields are an error. A response is
 `{"id","ok","result"}` or `{"id","ok":false,"error":{"code","message"}}`.
 Each connection handles one request at a time, in order; several connections
 may be open, and their requests interleave. Durations are Go strings: `"300ms"`.
 
 Protocol name: `ntrecord.live/v1`.
+
+## Conventions
+
+NimbleTerminal's local control protocols (this one, and `ntconsole`'s
+`remote`) share these conventions, so an agent that knows one knows the
+shape of the other:
+
+- One JSON object per line, UTF-8, over a Unix socket in a private
+  directory, for the same user; the protocols have no authentication of their
+  own.
+- A protocol is named `<project>.<name>/v<N>`: this one is `ntrecord.live/v1`.
+- Requests name an `op` and may carry an `id`, a number or a string, which
+  the answer echoes exactly.
+- A failure has a stable, machine-readable `code` and a `message` written
+  for whoever reads it.
+- A program's state that clients wait on is reported as OSC 7501 statuses:
+  `working` while busy, `blocked` while waiting for an answer. `wait --status`
+  then works on any program that reports it, whatever its own protocol.
+
+They differ where their jobs differ. Here a client asks and the server
+answers each request (`hello` describes the session); `ntconsole remote`
+greets first and streams events, because a console's log is the product.
 
 ## Revisions
 
