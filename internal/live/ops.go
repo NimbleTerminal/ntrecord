@@ -95,14 +95,11 @@ func (sv *Server) do(ctx context.Context, req Request) (any, *Error) {
 		if err != nil {
 			return nil, Errorf(CodeInternal, "%v", err)
 		}
-		if ps == nil {
-			ps = []render.Placement{}
-		}
-		return map[string]any{"images": ps}, nil
+		return ImagesResult{Images: wireImages(ps)}, nil
 	case "status":
 		var st []render.ProgramStatus
 		sv.s.View(func(r *render.Renderer, _ uint64) error { st = r.ProgramStatuses(); return nil })
-		return map[string]any{"statuses": st}, nil
+		return StatusResult{Statuses: wireStatuses(st)}, nil
 	case "key":
 		var a KeyArgs
 		if e := bind(req, &a); e != nil {
@@ -198,9 +195,11 @@ func (sv *Server) screen(a ScreenArgs) (ScreenResult, *Error) {
 	err := sv.s.View(func(r *render.Renderer, rev uint64) error {
 		res.Rev, res.Cols, res.Rows, res.Title = rev, r.Cols, r.Rows, r.Title()
 		var e error
-		if res.Cursor, e = r.Cursor(); e != nil {
+		c, e := r.Cursor()
+		if e != nil {
 			return e
 		}
+		res.Cursor = wireCursor(c)
 		if res.AltScreen, e = r.AltScreen(); e != nil {
 			return e
 		}
@@ -216,7 +215,7 @@ func (sv *Server) screen(a ScreenArgs) (ScreenResult, *Error) {
 		lines, runs, e := r.Cells(region.Row, region.Col, region.Rows, region.Cols)
 		res.Lines = lines
 		if a.Cells {
-			res.Runs = runs
+			res.Runs = wireRuns(runs)
 		}
 		return e
 	})
@@ -248,7 +247,7 @@ func (sv *Server) screenAt(rev uint64, a ScreenArgs) (ScreenResult, *Error) {
 		return ScreenResult{}, Errorf(CodeRevExpired, "rev %d is no longer kept (oldest kept %d, now %d)", rev, sv.s.Oldest(), sv.s.Rev())
 	}
 	st := snap.State
-	res := ScreenResult{Rev: snap.Rev, Cols: st.Cols, Rows: st.Rows, Title: st.Title, Cursor: st.Cursor, AltScreen: st.AltScreen}
+	res := ScreenResult{Rev: snap.Rev, Cols: st.Cols, Rows: st.Rows, Title: st.Title, Cursor: wireCursor(st.Cursor), AltScreen: st.AltScreen}
 	region := Region{}
 	if a.Scope == "Line" {
 		region = Region{Row: st.Cursor.Row, Rows: 1}
@@ -268,7 +267,7 @@ func (sv *Server) screenAt(rev uint64, a ScreenArgs) (ScreenResult, *Error) {
 	start := min(region.Row, end)
 	res.Lines = nonNil(st.Lines[start:end])
 	if a.Cells {
-		res.Runs = st.Runs[start:end]
+		res.Runs = wireRuns(st.Runs[start:end])
 	}
 	return res, nil
 }
@@ -449,7 +448,7 @@ func (sv *Server) scrollback(a ScrollbackArgs) (any, *Error) {
 		lines, runs, err := r.Scrollback(res.From, count)
 		res.Lines = nonNil(lines)
 		if a.Cells {
-			res.Runs = runs
+			res.Runs = wireRuns(runs)
 		}
 		return err
 	})
@@ -518,7 +517,7 @@ func (sv *Server) export(a ExportArgs) (any, *Error) {
 	if err := writePrivate(a.Path, tape.Bytes()); err != nil {
 		return nil, Errorf(CodeBadRequest, "export: %v", err)
 	}
-	return map[string]any{"path": a.Path}, nil
+	return ExportResult{Path: a.Path}, nil
 }
 
 var signals = map[string]syscall.Signal{"": 0, "HUP": 0, "INT": syscall.SIGINT, "TERM": syscall.SIGTERM, "KILL": syscall.SIGKILL}

@@ -18,6 +18,9 @@
 - `render`: `Cells`, `Cursor`, `Title`, `AltScreen`, `Placements`,
   `PlacementImage`, `VisibleState`, `VisibleHash`, `Mouse`, `Resize`, `ScrollbackLen` and `Scrollback`.
 - `asciicast`: `Writer.Input`, `Writer.Marker` and `Writer.Resize`.
+- `live`: the control plane's protocol and a Go client (`Dial`, `DialInfo`,
+  a method per op, `Events`), with no cgo. `ntrecord ctl --info` now waits
+  for a session that is starting.
 
 ## `v0.4.0` (2026-12-13)
 

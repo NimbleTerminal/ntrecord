@@ -31,8 +31,10 @@ type rule struct {
 var rules = map[string]rule{
 	"internal/renderconfig": {internal: []string{"internal/tape", "render"}},
 	// The live control plane: socket server, protocol, waits, keyframes, tape export.
-	"internal/live":     {internal: []string{"internal/record", "render", "asciicast", "internal/tape"}, external: []string{"golang.org/x/sys/unix"}},
-	".":                 {internal: []string{"internal/doctor", "internal/encode", "internal/live", "internal/player", "internal/record", "internal/tape", "skills"}, external: []string{"golang.org/x/term"}},
+	"internal/live": {internal: []string{"live", "internal/record", "render", "asciicast", "internal/tape"}, external: []string{"golang.org/x/sys/unix"}},
+	// The public client is plain Go: no cgo, no renderer, nothing internal.
+	"live":              {},
+	".":                 {internal: []string{"internal/doctor", "internal/encode", "internal/live", "live", "internal/player", "internal/record", "internal/tape", "skills"}, external: []string{"golang.org/x/term"}},
 	"internal/doctor":   {internal: []string{"internal/encode", "render", "internal/tape", "internal/terminfo"}, external: []string{"github.com/creack/pty"}, exec: true},
 	"internal/encode":   {internal: []string{"gifencode"}, exec: true},
 	"gifencode":         {},
