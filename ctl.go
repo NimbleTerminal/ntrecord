@@ -15,6 +15,9 @@ import (
 	"nimbleterminal.dev/ntrecord/live"
 )
 
+// settleOps take --settle D: the longest to wait for the screen to settle.
+var settleOps = map[string]bool{"key": true, "type": true, "paste": true, "mouse": true, "resize": true}
+
 const ctlUsage = `Usage: ntrecord ctl [--socket PATH | --info PATH] [--json] <op> [args]
 
 Drives a session started with ntrecord live. --socket defaults to
@@ -32,6 +35,8 @@ wait timed out.
   type TEXT [--interval D]
   paste TEXT
   mouse ACTION ROW COL [--button N] [--delta N]   click, down, up, move, scroll
+  (key, type, paste, mouse and resize take --settle D: the longest to wait
+  for the screen to settle before answering; 0s answers at once)
   wait --text REGEXP [--line] [--region R,C,ROWS,COLS] [--timeout D]
   wait --stable D [--timeout D]
   wait --status state=S,app=A,id=I,kind=K [--timeout D]
@@ -294,6 +299,9 @@ func buildRequest(op string, args []string) (map[string]any, error) {
 		}
 	default:
 		return nil, usageErr("unknown op %q", op)
+	}
+	if v, ok := flags["settle"]; ok && settleOps[op] {
+		m["settle"] = v
 	}
 	return m, nil
 }

@@ -121,9 +121,13 @@ subscribing after the program has exited gets the exit at once.
 | `export` | `format` (`tape`), `path`; refused for `--interactive` sessions (the person's input is only in the cast) | `path` |
 | `stop` | `signal` (`HUP` default, `INT`, `TERM`, `KILL`): sent to the program and its session, which get 2s to exit before the hangup | `exit` |
 
-Input ops (`key`, `type`, `paste`, `mouse`) return `read_only` in an
-`--interactive` session. After an input op the server waits briefly (up to a
-second) for the screen to settle, so the control log records what it produced.
+Input ops (`key`, `type`, `paste`, `mouse`, `resize`) return `read_only` in
+an `--interactive` session. They answer after waiting for the screen to
+settle (300ms with no change, or 50ms after the last one), so the control log
+records what the input produced. `settle` caps that wait per request, and
+`ntrecord live --settle D` for the session (default 1s); `"0s"` answers as
+soon as the input is queued: fast for tests, but the log's `screen_after`, and
+so an exported tape's waits, may then predate the program's reaction.
 
 `wait` returns as soon as its condition holds, including for text already on
 screen. `stable` measures from the later of the last change and the wait's

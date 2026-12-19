@@ -117,7 +117,7 @@ func (sv *Server) do(ctx context.Context, req Request) (any, *Error) {
 		if e := bind(req, &a); e != nil {
 			return nil, e
 		}
-		return sv.input(func(r *render.Renderer) ([]byte, error) { return r.Paste(a.Text) })
+		return sv.input(a.Settle, func(r *render.Renderer) ([]byte, error) { return r.Paste(a.Text) })
 	case "mouse":
 		var a MouseArgs
 		if e := bind(req, &a); e != nil {
@@ -126,7 +126,7 @@ func (sv *Server) do(ctx context.Context, req Request) (any, *Error) {
 		if a.Button == 0 && (a.Action == "click" || a.Action == "down" || a.Action == "up") {
 			a.Button = 1
 		}
-		res, e := sv.input(func(r *render.Renderer) ([]byte, error) { return r.Mouse(a.Action, a.Row, a.Col, a.Button, a.Delta) })
+		res, e := sv.input(a.Settle, func(r *render.Renderer) ([]byte, error) { return r.Mouse(a.Action, a.Row, a.Col, a.Button, a.Delta) })
 		return res, e
 	case "wait":
 		var a WaitArgs
@@ -333,7 +333,7 @@ func sendErr(err error) *Error {
 	return nil
 }
 
-func (sv *Server) input(fn func(r *render.Renderer) ([]byte, error)) (any, *Error) {
+func (sv *Server) input(settle *Duration, fn func(r *render.Renderer) ([]byte, error)) (any, *Error) {
 	if err := sv.s.Encode(fn); err != nil {
 		if e := sendErr(err); e != nil {
 			return nil, e
@@ -343,7 +343,7 @@ func (sv *Server) input(fn func(r *render.Renderer) ([]byte, error)) (any, *Erro
 		}
 		return nil, Errorf(CodeBadRequest, "%v", err)
 	}
-	sv.settle()
+	sv.settle(sv.settleLimit(settle))
 	return RevResult{Rev: sv.s.Rev()}, nil
 }
 
@@ -388,13 +388,13 @@ func (sv *Server) key(a KeyArgs) (any, *Error) {
 			}
 		}
 	}
-	sv.settle()
+	sv.settle(sv.settleLimit(a.Settle))
 	return RevResult{Rev: sv.s.Rev()}, nil
 }
 
 func (sv *Server) typeText(a TypeArgs) (any, *Error) {
 	if a.Interval <= 0 {
-		return sv.input(func(r *render.Renderer) ([]byte, error) {
+		return sv.input(a.Settle, func(r *render.Renderer) ([]byte, error) {
 			var out []byte
 			for _, ch := range a.Text {
 				b, e := r.TypeRune(ch)
@@ -415,7 +415,7 @@ func (sv *Server) typeText(a TypeArgs) (any, *Error) {
 		}
 		time.Sleep(time.Duration(a.Interval))
 	}
-	sv.settle()
+	sv.settle(sv.settleLimit(a.Settle))
 	return RevResult{Rev: sv.s.Rev()}, nil
 }
 
@@ -468,16 +468,35 @@ func (sv *Server) resize(a ResizeArgs) (any, *Error) {
 		}
 		return nil, Errorf(CodeBadRequest, "resize to %dx%d: %v", a.Cols, a.Rows, err)
 	}
-	sv.settle() // let the program redraw for its new size
+	sv.settle(sv.settleLimit(a.Settle)) // let the program redraw for its new size
 	return RevResult{Rev: sv.s.Rev()}, nil
 }
 
-func (sv *Server) settle() {
+// defaultSettle is how long input ops wait at most for the screen to settle.
+const defaultSettle = time.Second
+
+// settleLimit is a request's settle limit, or the session's.
+func (sv *Server) settleLimit(req *Duration) time.Duration {
+	switch {
+	case req != nil:
+		return time.Duration(*req)
+	case sv.opt.Settle != nil:
+		return *sv.opt.Settle
+	}
+	return defaultSettle
+}
+
+// settle waits, at most limit, for the screen to stop changing: 300ms with no
+// change at first, then 50ms after the last change.
+func (sv *Server) settle(limit time.Duration) {
+	if limit <= 0 {
+		return
+	}
 	ch, unsub := sv.s.Subscribe()
 	defer unsub()
-	limit := time.NewTimer(time.Second)
-	defer limit.Stop()
-	quiet := time.NewTimer(300 * time.Millisecond)
+	stop := time.NewTimer(limit)
+	defer stop.Stop()
+	quiet := time.NewTimer(min(300*time.Millisecond, limit))
 	defer quiet.Stop()
 	for {
 		select {
@@ -488,7 +507,7 @@ func (sv *Server) settle() {
 			quiet.Reset(50 * time.Millisecond)
 		case <-quiet.C:
 			return
-		case <-limit.C:
+		case <-stop.C:
 			return
 		case <-sv.s.Done():
 			return

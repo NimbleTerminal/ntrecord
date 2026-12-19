@@ -18,8 +18,11 @@ import (
 type ServerOptions struct {
 	KeyframeEvery   time.Duration // periodic keyframes; 0 disables them
 	ExitWithProgram bool          // stop serving when the program exits
-	SessionID       string
-	Program         []string
+	// Settle is how long input ops wait at most for the screen to settle
+	// before answering, unless a request says otherwise; nil means 1s.
+	Settle    *time.Duration
+	SessionID string
+	Program   []string
 }
 
 // Server serves the control protocol for one Session on a Unix socket.
