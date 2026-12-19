@@ -1,26 +1,26 @@
 package main
 
 import (
-	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
-	"nimbleterminal.dev/ntrecord/internal/live"
+	"nimbleterminal.dev/ntrecord/live"
 )
 
 const ctlUsage = `Usage: ntrecord ctl [--socket PATH | --info PATH] [--json] <op> [args]
 
 Drives a session started with ntrecord live. --socket defaults to
-$NTRECORD_LIVE_SOCKET. Exit status: 0 ok, 1 the request failed, 2 bad
-invocation, 3 a wait timed out.
+$NTRECORD_LIVE_SOCKET; --info waits up to 10s for a session that is
+starting. Exit status: 0 ok, 1 the request failed, 2 bad invocation, 3 a
+wait timed out.
 
   hello
   screen [--rev N] [--cells] [--line] [--region ROW,COL,ROWS,COLS]
@@ -298,8 +298,12 @@ func buildRequest(op string, args []string) (map[string]any, error) {
 	return m, nil
 }
 
+// infoWait is how long ctl --info waits for a session that is starting.
+const infoWait = 10 * time.Second
+
 func ctlCommand(args []string, stdout, stderr io.Writer) error {
 	socket := os.Getenv("NTRECORD_LIVE_SOCKET")
+	info := ""
 	asJSON := false
 	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
 		switch a := args[0]; {
@@ -314,17 +318,9 @@ func ctlCommand(args []string, stdout, stderr io.Writer) error {
 				return usageErr("%s needs a path", a)
 			}
 			if a == "--socket" {
-				socket = args[1]
+				socket, info = args[1], ""
 			} else {
-				data, err := os.ReadFile(args[1])
-				if err != nil {
-					return &codedError{code: 2, err: err}
-				}
-				var info sessionInfo
-				if err := json.Unmarshal(data, &info); err != nil {
-					return &codedError{code: 2, err: fmt.Errorf("ctl: %s: %v", args[1], err)}
-				}
-				socket = info.Socket
+				info = args[1]
 			}
 			args = args[2:]
 		default:
@@ -334,62 +330,81 @@ func ctlCommand(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		return usageErr("give an op")
 	}
-	if socket == "" {
+	if socket == "" && info == "" {
 		return usageErr("no socket: use --socket, --info or $NTRECORD_LIVE_SOCKET")
 	}
-	req, err := buildRequest(args[0], args[1:])
+	op := args[0]
+	req, err := buildRequest(op, args[1:])
 	if err != nil {
 		return err
 	}
-	req["id"] = 1
-	conn, err := net.Dial("unix", socket)
-	if err != nil {
-		return fmt.Errorf("ctl: connect to %s: %w", socket, err)
-	}
-	defer conn.Close()
-	line, _ := json.Marshal(req)
-	if _, err := conn.Write(append(line, '\n')); err != nil {
-		return err
-	}
-	rd := bufio.NewReader(conn)
-	if args[0] == "events" {
-		// The first line is an error response if the request was refused;
-		// otherwise it is the first event.
-		first, err := rd.ReadBytes('\n')
+	ctx := context.Background()
+	var c *live.Client
+	if info != "" {
+		// A session started a moment ago may not have written its file yet.
+		wctx, cancel := context.WithTimeout(ctx, infoWait)
+		c, err = live.DialInfo(wctx, info)
+		cancel()
 		if err != nil {
-			return fmt.Errorf("ctl: no response: %w", err)
+			return &codedError{code: 2, err: fmt.Errorf("ctl: %w", err)}
 		}
-		var probe struct {
-			OK    *bool       `json:"ok"`
-			Error *live.Error `json:"error"`
+	} else if c, err = live.Dial(ctx, socket); err != nil {
+		return fmt.Errorf("ctl: %w", err)
+	}
+	defer c.Close()
+	if op == "events" {
+		var a live.EventsArgs
+		b, _ := json.Marshal(req)
+		json.Unmarshal(b, &a)
+		ev, err := c.Events(ctx, a)
+		if err != nil {
+			return ctlError(err)
 		}
-		if json.Unmarshal(first, &probe) == nil && probe.OK != nil && !*probe.OK && probe.Error != nil {
-			return responseError(probe.Error)
+		defer ev.Close()
+		enc := json.NewEncoder(stdout)
+		enc.SetEscapeHTML(false)
+		for {
+			e, err := ev.Next()
+			if err == io.EOF {
+				return nil
+			}
+			if err != nil {
+				return fmt.Errorf("ctl: %w", err)
+			}
+			if err := enc.Encode(e); err != nil {
+				return err
+			}
 		}
-		stdout.Write(first)
-		_, err = io.Copy(stdout, rd)
-		return err
 	}
-	conn.SetReadDeadline(time.Now().Add(24 * time.Hour))
-	raw, err := rd.ReadBytes('\n')
-	if err != nil {
-		return fmt.Errorf("ctl: no response: %w", err)
-	}
-	var resp struct {
-		OK     bool            `json:"ok"`
-		Result json.RawMessage `json:"result"`
-		Error  *live.Error     `json:"error"`
-	}
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		return fmt.Errorf("ctl: bad response: %w", err)
-	}
+	var result json.RawMessage
+	err = c.Call(ctx, op, req, &result)
 	if asJSON {
-		stdout.Write(raw)
-	} else if resp.OK {
-		printResult(stdout, args[0], resp.Result)
+		// One request on a fresh connection: its id is 1.
+		resp := map[string]any{"id": 1, "ok": err == nil}
+		var e *live.Error
+		if errors.As(err, &e) {
+			resp["error"] = e
+		} else if err == nil && len(result) > 0 {
+			resp["result"] = result
+		}
+		if errors.As(err, &e) || err == nil {
+			b, _ := json.Marshal(resp)
+			fmt.Fprintf(stdout, "%s\n", b)
+		}
+	} else if err == nil {
+		printResult(stdout, op, result)
 	}
-	if !resp.OK {
-		return responseError(resp.Error)
+	return ctlError(err)
+}
+
+// ctlError turns a failed call into ctl's exit status.
+func ctlError(err error) error {
+	var e *live.Error
+	if errors.As(err, &e) {
+		return responseError(e)
+	}
+	if err != nil {
+		return fmt.Errorf("ctl: %w", err)
 	}
 	return nil
 }

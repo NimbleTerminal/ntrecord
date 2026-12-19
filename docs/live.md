@@ -34,6 +34,30 @@ ntrecord live [--socket PATH] [--info PATH] [--dir DIR] [--cols N] [--rows N]
   (playback keeps one grid), and an exported tape keeps the starting size,
   with each resize left as a comment.
 
+## Go client
+
+`nimbleterminal.dev/ntrecord/live` is the protocol and a client for it, in
+plain Go (no cgo, nothing from the terminal engine), so any program can drive
+a session:
+
+```go
+c, err := live.DialInfo(ctx, "/tmp/s.json") // waits for a session that is starting
+if err != nil { ... }
+defer c.Close()
+c.Key(ctx, live.KeyArgs{Keys: []string{"Down", "Enter"}})
+w, err := c.Wait(ctx, live.WaitArgs{Text: "Ready", Timeout: live.Duration(10 * time.Second)})
+if live.ErrorCode(err) == live.CodeTimeout { ... }
+scr, _ := c.Screen(ctx, live.ScreenArgs{Cells: true})
+ev, _ := c.Events(ctx, live.EventsArgs{Frames: true}) // its own connection
+for { e, err := ev.Next(); if err == io.EOF { break }; ... }
+```
+
+Every op has a method taking its arguments struct; `Call` sends any op. A
+refused request is a `*live.Error` with a stable `Code`. A client is safe for
+concurrent use (calls take turns). A call whose context ends abandons the
+request and closes the connection; the next call reconnects. Relative paths
+for `Shot` and `Export` are made absolute in the client's working directory.
+
 ## Wire format
 
 One JSON object per line each way. A request has an `id`, an `op`, and the op's

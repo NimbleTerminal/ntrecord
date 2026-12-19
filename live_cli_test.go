@@ -345,3 +345,31 @@ func TestCtlScrollback(t *testing.T) {
 		t.Fatalf("printed %q", buf.String())
 	}
 }
+
+// ctl --info started before the session is up waits for it, rather than
+// failing: "ntrecord live ... &" followed at once by ctl is the usual script.
+func TestCtlInfoWaitsForSession(t *testing.T) {
+	sd := shortDir(t)
+	info := filepath.Join(sd, "info.json")
+	got := make(chan error, 1)
+	var out bytes.Buffer
+	go func() {
+		got <- run([]string{"ctl", "--info", info, "wait", "--text", "up", "--timeout", "5s"}, &out, &bytes.Buffer{})
+	}()
+	time.Sleep(300 * time.Millisecond)
+	done := make(chan error, 1)
+	go func() {
+		done <- run([]string{"live", "--info", info, "--dir", filepath.Join(t.TempDir(), "s"), "--socket", filepath.Join(sd, "s.sock"),
+			"--", "/bin/sh", "-c", "echo up; sleep 30"}, &bytes.Buffer{}, &bytes.Buffer{})
+	}()
+	select {
+	case err := <-got:
+		if err != nil {
+			t.Fatalf("ctl before the session: %v", err)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("ctl never connected")
+	}
+	run([]string{"ctl", "--info", info, "stop"}, &bytes.Buffer{}, &bytes.Buffer{})
+	<-done
+}

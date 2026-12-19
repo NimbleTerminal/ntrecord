@@ -354,10 +354,11 @@ func (sv *Server) revEvent(snap record.Snapshot, a EventsArgs) Event {
 	ev := Event{Event: "rev", Rev: snap.Rev, T: snap.At.Seconds()}
 	if a.Frames || a.Cells {
 		st := snap.State
-		ev.Lines, ev.Cursor, ev.Title, ev.AltScreen = nonNil(st.Lines), &st.Cursor, st.Title, st.AltScreen
+		cur := wireCursor(st.Cursor)
+		ev.Lines, ev.Cursor, ev.Title, ev.AltScreen = nonNil(st.Lines), &cur, st.Title, st.AltScreen
 		ev.Cols, ev.Rows = st.Cols, st.Rows
 		if a.Cells {
-			ev.Runs = st.Runs
+			ev.Runs = wireRuns(st.Runs)
 		}
 	}
 	return ev

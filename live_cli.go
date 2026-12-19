@@ -21,6 +21,7 @@ import (
 	"nimbleterminal.dev/ntrecord/internal/live"
 	"nimbleterminal.dev/ntrecord/internal/record"
 	"nimbleterminal.dev/ntrecord/internal/tape"
+	wire "nimbleterminal.dev/ntrecord/live"
 )
 
 const liveUsage = `Usage: ntrecord live [flags] -- <program> [args...]
@@ -41,13 +42,6 @@ Flags:
   --interactive        attach this terminal: a person drives, socket clients observe;
                        ends when the program exits
   --exit-with-program  stop serving when the program exits`
-
-type sessionInfo struct {
-	Socket  string `json:"socket"`
-	PID     int    `json:"pid"`
-	Dir     string `json:"dir"`
-	Session string `json:"session"`
-}
 
 type sessionFile struct {
 	Session string     `json:"session"`
@@ -242,7 +236,7 @@ func liveCommand(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	if *infoFlag != "" {
-		if err := writeJSONAtomic(*infoFlag, sessionInfo{Socket: socket, PID: os.Getpid(), Dir: dir, Session: id}); err != nil {
+		if err := writeJSONAtomic(*infoFlag, wire.Info{Socket: socket, PID: os.Getpid(), Dir: dir, Session: id}); err != nil {
 			sv.Close()
 			s.Stop(0)
 			return err
