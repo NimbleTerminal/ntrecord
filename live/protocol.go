@@ -188,26 +188,30 @@ type DiffResult struct {
 }
 
 type KeyArgs struct {
-	Keys     []string `json:"keys"`
-	Repeat   int      `json:"repeat,omitempty"`
-	Interval Duration `json:"interval,omitempty"`
+	Keys     []string  `json:"keys"`
+	Repeat   int       `json:"repeat,omitempty"`
+	Interval Duration  `json:"interval,omitempty"`
+	Settle   *Duration `json:"settle,omitempty"` // the longest to wait for the screen to settle; "0s" answers at once; omitted: the session's default (1s)
 }
 
 type TypeArgs struct {
-	Text     string   `json:"text"`
-	Interval Duration `json:"interval,omitempty"`
+	Text     string    `json:"text"`
+	Interval Duration  `json:"interval,omitempty"`
+	Settle   *Duration `json:"settle,omitempty"` // the longest to wait for the screen to settle; "0s" answers at once; omitted: the session's default (1s)
 }
 
 type PasteArgs struct {
-	Text string `json:"text"`
+	Text   string    `json:"text"`
+	Settle *Duration `json:"settle,omitempty"` // the longest to wait for the screen to settle; "0s" answers at once; omitted: the session's default (1s)
 }
 
 type MouseArgs struct {
-	Action string `json:"action"`
-	Row    int    `json:"row"`
-	Col    int    `json:"col"`
-	Button int    `json:"button,omitempty"`
-	Delta  int    `json:"delta,omitempty"`
+	Action string    `json:"action"`
+	Row    int       `json:"row"`
+	Col    int       `json:"col"`
+	Button int       `json:"button,omitempty"`
+	Delta  int       `json:"delta,omitempty"`
+	Settle *Duration `json:"settle,omitempty"` // the longest to wait for the screen to settle; "0s" answers at once; omitted: the session's default (1s)
 }
 
 type StatusMatch struct {
@@ -233,7 +237,8 @@ type WaitResult struct {
 	Exit    *int   `json:"exit,omitempty"`
 }
 
-// RevResult answers an input op: the revision once the input was queued.
+// RevResult answers an input op: the revision once the screen settled (or
+// the settle limit passed).
 type RevResult struct {
 	Rev uint64 `json:"rev"`
 }
@@ -270,8 +275,9 @@ type ScrollbackResult struct {
 }
 
 type ResizeArgs struct {
-	Cols int `json:"cols"`
-	Rows int `json:"rows"`
+	Cols   int       `json:"cols"`
+	Rows   int       `json:"rows"`
+	Settle *Duration `json:"settle,omitempty"` // the longest to wait for the screen to settle; "0s" answers at once; omitted: the session's default (1s)
 }
 
 type EventsArgs struct {

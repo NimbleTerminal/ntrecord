@@ -15,6 +15,8 @@
   placeholders read as blank cells and are listed by `images`. `ctl resize`
   resizes the terminal; `--interactive` sessions take and follow your
   terminal's size. `ctl scrollback` reads the history above the screen.
+  Input ops take `--settle D` (and `ntrecord live --settle D`), the longest to
+  wait for the screen to settle; `0s` answers at once.
 - `render`: `Cells`, `Cursor`, `Title`, `AltScreen`, `Placements`,
   `PlacementImage`, `VisibleState`, `VisibleHash`, `Mouse`, `Resize`, `ScrollbackLen` and `Scrollback`.
 - `asciicast`: `Writer.Input`, `Writer.Marker` and `Writer.Resize`.

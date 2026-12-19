@@ -373,3 +373,15 @@ func TestCtlInfoWaitsForSession(t *testing.T) {
 	run([]string{"ctl", "--info", info, "stop"}, &bytes.Buffer{}, &bytes.Buffer{})
 	<-done
 }
+
+func TestCtlSettleFlag(t *testing.T) {
+	for _, op := range []struct {
+		name string
+		args []string
+	}{{"key", []string{"--settle", "0s", "Down"}}, {"type", []string{"--settle", "0s", "hi"}}, {"paste", []string{"--settle", "0s", "hi"}}, {"resize", []string{"--settle", "0s", "30", "6"}}} {
+		m, err := buildRequest(op.name, op.args)
+		if err != nil || m["settle"] != "0s" {
+			t.Errorf("%s --settle: %v %v", op.name, m, err)
+		}
+	}
+}

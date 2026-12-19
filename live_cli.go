@@ -39,6 +39,8 @@ Flags:
   --theme NAME         theme, as for tapes
   --font-size N        font size in pixels
   --keyframe-every D   periodic keyframes (default 10s; 0 turns them off)
+  --settle D           the longest input ops wait for the screen to settle
+                       (default 1s; 0 answers at once)
   --interactive        attach this terminal: a person drives, socket clients observe;
                        ends when the program exits
   --exit-with-program  stop serving when the program exits`
@@ -150,6 +152,7 @@ func liveCommand(args []string, stdout, stderr io.Writer) error {
 	theme := fs.String("theme", "", "")
 	fontSize := fs.Float64("font-size", 0, "")
 	keyframeEvery := fs.Duration("keyframe-every", 10*time.Second, "")
+	settle := fs.Duration("settle", time.Second, "")
 	interactive := fs.Bool("interactive", false, "")
 	exitWithProgram := fs.Bool("exit-with-program", false, "")
 	if err := fs.Parse(args); err != nil {
@@ -230,7 +233,7 @@ func liveCommand(args []string, stdout, stderr io.Writer) error {
 	}
 	// A person driving from this terminal is done when their program is:
 	// otherwise they'd be left in a raw terminal with nothing to type into.
-	sv, err := live.Listen(socket, s, dir, live.ServerOptions{KeyframeEvery: *keyframeEvery, ExitWithProgram: *exitWithProgram || *interactive, SessionID: id, Program: command})
+	sv, err := live.Listen(socket, s, dir, live.ServerOptions{Settle: settle, KeyframeEvery: *keyframeEvery, ExitWithProgram: *exitWithProgram || *interactive, SessionID: id, Program: command})
 	if err != nil {
 		s.Stop(0)
 		return err
