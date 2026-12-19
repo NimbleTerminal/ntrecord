@@ -157,6 +157,12 @@ func (sv *Server) do(ctx context.Context, req Request) (any, *Error) {
 			return nil, e
 		}
 		return sv.export(a)
+	case "scrollback":
+		var a ScrollbackArgs
+		if e := bind(req, &a); e != nil {
+			return nil, e
+		}
+		return sv.scrollback(a)
 	case "resize":
 		var a ResizeArgs
 		if e := bind(req, &a); e != nil {
@@ -416,6 +422,43 @@ func (sv *Server) typeText(a TypeArgs) (any, *Error) {
 
 // settle waits up to 300ms for the input to change the screen, then until the
 // screen has been quiet for 50ms, at most a second in all.
+// maxScrollbackCount caps the rows one scrollback request returns.
+const maxScrollbackCount = 10000
+
+func (sv *Server) scrollback(a ScrollbackArgs) (any, *Error) {
+	count := 100
+	if a.Count != nil {
+		count = *a.Count
+	}
+	if count < 0 || count > maxScrollbackCount {
+		return nil, Errorf(CodeBadRequest, "scrollback: count %d: want 0 to %d", count, maxScrollbackCount)
+	}
+	if a.From != nil && *a.From < 0 {
+		return nil, Errorf(CodeBadRequest, "scrollback: from %d: want 0 (the oldest row) or more", *a.From)
+	}
+	var res ScrollbackResult
+	err := sv.s.View(func(r *render.Renderer, _ uint64) error {
+		total, err := r.ScrollbackLen()
+		if err != nil {
+			return err
+		}
+		res.Total, res.From = total, max(0, total-count)
+		if a.From != nil {
+			res.From = *a.From
+		}
+		lines, runs, err := r.Scrollback(res.From, count)
+		res.Lines = nonNil(lines)
+		if a.Cells {
+			res.Runs = runs
+		}
+		return err
+	})
+	if err != nil {
+		return nil, Errorf(CodeInternal, "scrollback: %v", err)
+	}
+	return res, nil
+}
+
 func (sv *Server) resize(a ResizeArgs) (any, *Error) {
 	if a.Cols < 1 || a.Rows < 1 {
 		return nil, Errorf(CodeBadRequest, "resize: cols and rows are required, each at least 1")
