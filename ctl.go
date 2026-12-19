@@ -39,6 +39,7 @@ invocation, 3 a wait timed out.
   keyframe
   mark NOTE
   resize COLS ROWS
+  scrollback [--from N] [--count N] [--cells]
   events [--since REV] [--frames] [--cells]
   export tape PATH
   stop [--signal HUP|INT|TERM|KILL]`
@@ -234,6 +235,19 @@ func buildRequest(op string, args []string) (map[string]any, error) {
 			}
 			m["status"] = st
 		}
+	case "scrollback":
+		if flags["cells"] == "true" {
+			m["cells"] = true
+		}
+		for _, f := range []string{"from", "count"} {
+			if v, ok := flags[f]; ok {
+				n, err := atoi(v)
+				if err != nil {
+					return nil, err
+				}
+				m[f] = n
+			}
+		}
 	case "resize":
 		if err := need(2, "columns and rows (resize COLS ROWS)"); err != nil {
 			return nil, err
@@ -401,7 +415,7 @@ func printResult(w io.Writer, op string, raw json.RawMessage) {
 	var m map[string]any
 	json.Unmarshal(raw, &m)
 	switch op {
-	case "screen":
+	case "screen", "scrollback":
 		var lines []string
 		raw, _ := m["lines"].([]any)
 		for _, l := range raw {

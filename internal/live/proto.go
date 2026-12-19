@@ -232,6 +232,19 @@ type KeyframeResult struct {
 	Rev  uint64 `json:"rev"`
 }
 
+type ScrollbackArgs struct {
+	From  *int `json:"from,omitempty"`  // 0 is the oldest row kept; omitted: the rows nearest the screen
+	Count *int `json:"count,omitempty"` // default 100, at most 10000
+	Cells bool `json:"cells,omitempty"`
+}
+
+type ScrollbackResult struct {
+	Total int            `json:"total"` // rows of history kept
+	From  int            `json:"from"`
+	Lines []string       `json:"lines"`
+	Runs  [][]render.Run `json:"runs,omitempty"`
+}
+
 type ResizeArgs struct {
 	Cols int `json:"cols"`
 	Rows int `json:"rows"`

@@ -160,6 +160,7 @@ ntrecord ctl --info /tmp/s.json stop
   (every visible change bumps `rev`); `screen --rev N` shows revision N as it
   was; `events --frames` streams every revision's screen. Kitty images read as
   blank cells; `images` says where they are, and `shot` shows them.
+- `scrollback --count N` reads the N lines that scrolled off above the screen.
 - `resize COLS ROWS` resizes the terminal (the program gets SIGWINCH). An
   `--interactive` session follows the person's terminal size.
 - Exit status: 0 ok, 1 the request failed, 2 bad invocation, exit status 3 means a

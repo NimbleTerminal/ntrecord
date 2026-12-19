@@ -92,6 +92,7 @@ subscribing after the program has exited gets the exit at once.
 | `keyframe` | | `path`, `rev` |
 | `mark` | `note` | `rev`; a labelled marker in the cast |
 | `resize` | `cols`, `rows` (an input op: `read_only` when a person drives) | `rev` once the program has redrawn |
+| `scrollback` | `from` (0 is the oldest row kept; omitted: the rows nearest the screen), `count` (default 100, at most 10000), `cells` | `total`, `from`, `lines`, `runs` (with `cells`); history of the main screen (the alternate screen keeps none), not part of revisions |
 | `events` | `since`, `frames`, `cells` | the connection becomes a stream of `{"event":"rev"\|"gap"\|"exit","rev","t","exit","from","to"}` lines; with `frames`, rev events add `lines`, `cursor`, `title`, `alt_screen`, `cols`, `rows` (and `runs` with `cells`) |
 | `export` | `format` (`tape`), `path`; refused for `--interactive` sessions (the person's input is only in the cast) | `path` |
 | `stop` | `signal` (`HUP` default, `INT`, `TERM`, `KILL`): sent to the program and its session, which get 2s to exit before the hangup | `exit` |

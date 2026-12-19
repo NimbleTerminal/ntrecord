@@ -14,9 +14,9 @@
   one. Session files are private (0600). Kitty images shown through Unicode
   placeholders read as blank cells and are listed by `images`. `ctl resize`
   resizes the terminal; `--interactive` sessions take and follow your
-  terminal's size.
+  terminal's size. `ctl scrollback` reads the history above the screen.
 - `render`: `Cells`, `Cursor`, `Title`, `AltScreen`, `Placements`,
-  `PlacementImage`, `VisibleState`, `VisibleHash`, `Mouse` and `Resize`.
+  `PlacementImage`, `VisibleState`, `VisibleHash`, `Mouse`, `Resize`, `ScrollbackLen` and `Scrollback`.
 - `asciicast`: `Writer.Input`, `Writer.Marker` and `Writer.Resize`.
 
 ## `v0.4.0` (2026-12-13)

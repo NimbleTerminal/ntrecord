@@ -333,3 +333,15 @@ func TestFollowTerminalSize(t *testing.T) {
 	close(done)
 	<-finished
 }
+
+func TestCtlScrollback(t *testing.T) {
+	m, err := buildRequest("scrollback", []string{"--from", "5", "--count", "10", "--cells"})
+	if err != nil || m["from"] != 5 || m["count"] != 10 || m["cells"] != true {
+		t.Fatalf("scrollback flags: %v %v", m, err)
+	}
+	var buf bytes.Buffer
+	printResult(&buf, "scrollback", json.RawMessage(`{"total":2,"from":0,"lines":["a","b"]}`))
+	if buf.String() != "a\nb\n" {
+		t.Fatalf("printed %q", buf.String())
+	}
+}
