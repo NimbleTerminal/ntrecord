@@ -450,6 +450,8 @@ func (r *Renderer) VisibleHash() (uint64, error) {
 func (f VisibleState) Hash() uint64 {
 	h := fnv.New64a()
 	num := func(v int) { var b [8]byte; binary.LittleEndian.PutUint64(b[:], uint64(v)); h.Write(b[:]) }
+	num(f.Cols)
+	num(f.Rows)
 	for i, l := range f.Lines {
 		h.Write([]byte(l))
 		h.Write([]byte{0})

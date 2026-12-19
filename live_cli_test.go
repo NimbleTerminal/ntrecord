@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"github.com/creack/pty"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -288,4 +290,46 @@ func TestCtlEventsRefusedExitsNonZero(t *testing.T) {
 		t.Fatalf("ctl events refused: err = %v", err)
 	}
 	stopLive(t, lr)
+}
+
+func TestCtlResize(t *testing.T) {
+	m, err := buildRequest("resize", []string{"30", "6"})
+	if err != nil || m["cols"] != 30 || m["rows"] != 6 {
+		t.Fatalf("resize 30 6: %v %v", m, err)
+	}
+	if _, err := buildRequest("resize", []string{"30"}); exitCodeOf(err) != 2 {
+		t.Fatalf("resize with one number: %v", err)
+	}
+}
+
+type sizes chan [2]int
+
+func (s sizes) Resize(cols, rows int) error { s <- [2]int{cols, rows}; return nil }
+
+func TestFollowTerminalSize(t *testing.T) {
+	master, slave, err := pty.Open()
+	if err != nil {
+		t.Skip("no pty:", err)
+	}
+	defer master.Close()
+	defer slave.Close()
+	winch := make(chan os.Signal)
+	done := make(chan struct{})
+	s := make(sizes)
+	finished := make(chan struct{})
+	go func() { followSize(done, int(slave.Fd()), s, winch); close(finished) }()
+	for _, want := range [][2]int{{50, 12}, {70, 20}} {
+		pty.Setsize(master, &pty.Winsize{Cols: uint16(want[0]), Rows: uint16(want[1])})
+		winch <- syscall.SIGWINCH
+		select {
+		case got := <-s:
+			if got != want {
+				t.Fatalf("resized to %v, want %v", got, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("no resize after SIGWINCH")
+		}
+	}
+	close(done)
+	<-finished
 }

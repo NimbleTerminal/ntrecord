@@ -273,6 +273,18 @@ func (w *Writer) Input(at time.Duration, b []byte) error {
 	return w.event(at, "i", string(b))
 }
 
+// Resize writes a resize event ("r", "COLSxROWS"): the terminal is cols×rows
+// from at on.
+func (w *Writer) Resize(at time.Duration, cols, rows int) error {
+	if cols < 1 || rows < 1 {
+		return fmt.Errorf("asciicast resize to %dx%d: both must be at least 1", cols, rows)
+	}
+	if w.err == nil && at < w.held {
+		w.err = fmt.Errorf("asciicast resize time moved backwards")
+	}
+	return w.event(at, "r", fmt.Sprintf("%dx%d", cols, rows))
+}
+
 // Marker writes a labelled marker (an "m" event), such as a task boundary. The
 // label must not be empty: End writes the unlabelled marker.
 func (w *Writer) Marker(at time.Duration, label string) error {

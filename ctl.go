@@ -38,6 +38,7 @@ invocation, 3 a wait timed out.
   wait --exit [--timeout D]
   keyframe
   mark NOTE
+  resize COLS ROWS
   events [--since REV] [--frames] [--cells]
   export tape PATH
   stop [--signal HUP|INT|TERM|KILL]`
@@ -233,6 +234,19 @@ func buildRequest(op string, args []string) (map[string]any, error) {
 			}
 			m["status"] = st
 		}
+	case "resize":
+		if err := need(2, "columns and rows (resize COLS ROWS)"); err != nil {
+			return nil, err
+		}
+		cols, err := atoi(pos[0])
+		if err != nil {
+			return nil, err
+		}
+		rows, err := atoi(pos[1])
+		if err != nil {
+			return nil, err
+		}
+		m["cols"], m["rows"] = cols, rows
 	case "mark":
 		if err := need(1, "a note"); err != nil {
 			return nil, err
