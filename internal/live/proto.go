@@ -13,17 +13,17 @@ import (
 // Request is one line from a client: an id, an op and the op's arguments as
 // the other top-level fields.
 type Request struct {
-	ID  int    `json:"id"`
-	Op  string `json:"op"`
+	ID  json.RawMessage `json:"id,omitempty"` // a number or a string, echoed as sent
+	Op  string          `json:"op"`
 	raw []byte
 }
 
 // Response answers one Request.
 type Response struct {
-	ID     int    `json:"id"`
-	OK     bool   `json:"ok"`
-	Result any    `json:"result,omitempty"`
-	Error  *Error `json:"error,omitempty"`
+	ID     json.RawMessage `json:"id,omitempty"`
+	OK     bool            `json:"ok"`
+	Result any             `json:"result,omitempty"`
+	Error  *Error          `json:"error,omitempty"`
 }
 
 // Errorf makes an *Error.
@@ -39,6 +39,9 @@ func DecodeRequest(line []byte) (Request, error) {
 	}
 	if r.Op == "" {
 		return Request{}, Errorf(CodeBadRequest, "request has no op")
+	}
+	if len(r.ID) > 0 && r.ID[0] != '"' && r.ID[0] != '-' && (r.ID[0] < '0' || r.ID[0] > '9') {
+		return Request{}, Errorf(CodeBadRequest, "id %s: want a number or a string", r.ID)
 	}
 	r.raw = append([]byte(nil), line...)
 	return r, nil

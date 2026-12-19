@@ -15,7 +15,7 @@ func TestDecodeRequestTopLevelArgs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if req.ID != 1 || req.Op != "key" {
+	if string(req.ID) != "1" || req.Op != "key" {
 		t.Fatalf("req = %+v", req)
 	}
 	var a KeyArgs
@@ -67,8 +67,8 @@ func TestLogLines(t *testing.T) {
 		t.Fatal(err)
 	}
 	req, _ := DecodeRequest([]byte(`{"id":1,"op":"type","text":"hi"}`))
-	l.Record(LogEntry{At: time.Second, Conn: 3, Request: req, Response: Response{ID: 1, OK: true}, RevBefore: 4, RevAfter: 5, ScreenAfter: []string{"hi"}})
-	l.Record(LogEntry{At: 2 * time.Second, Conn: 3, Request: req, Response: Response{ID: 1, Error: &Error{Code: CodeTimeout, Message: "x"}}, RevBefore: 5, RevAfter: 5})
+	l.Record(LogEntry{At: time.Second, Conn: 3, Request: req, Response: Response{ID: req.ID, OK: true}, RevBefore: 4, RevAfter: 5, ScreenAfter: []string{"hi"}})
+	l.Record(LogEntry{At: 2 * time.Second, Conn: 3, Request: req, Response: Response{ID: req.ID, Error: &Error{Code: CodeTimeout, Message: "x"}}, RevBefore: 5, RevAfter: 5})
 	l.Close()
 	f, _ := os.Open(path)
 	defer f.Close()

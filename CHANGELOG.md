@@ -18,6 +18,7 @@
   terminal's size. `ctl scrollback` reads the history above the screen.
   Input ops take `--settle D` (and `ntrecord live --settle D`), the longest to
   wait for the screen to settle; `0s` answers at once.
+  Request ids may be numbers or strings and are echoed as sent.
 - `render`: `Cells`, `Cursor`, `Title`, `AltScreen`, `Placements`,
   `PlacementImage`, `VisibleState`, `VisibleHash`, `Mouse`, `Resize`, `ScrollbackLen` and `Scrollback`.
 - `asciicast`: `Writer.Input`, `Writer.Marker` and `Writer.Resize`.
