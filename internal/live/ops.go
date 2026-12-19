@@ -93,6 +93,9 @@ func (sv *Server) do(ctx context.Context, req Request) (any, *Error) {
 		if err != nil {
 			return nil, Errorf(CodeInternal, "%v", err)
 		}
+		if ps == nil {
+			ps = []render.Placement{}
+		}
 		return map[string]any{"images": ps}, nil
 	case "status":
 		var st []render.ProgramStatus

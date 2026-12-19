@@ -76,7 +76,7 @@ subscribing after the program has exited gets the exit at once.
 | `screen` | `rev` (a past revision), `scope` (`Screen`\|`Line`), `region` {`row`,`col`,`rows`,`cols`} (the whole rectangle inside the screen, else `bad_request`), `cells` | `rev`, `lines`, `runs` (with `cells`: {`col`,`len`,`text`,`style` {`fg`,`bg`,`bold`,...}}, colors as in keyframes), `cursor` {`row`,`col`,`visible`}, `title`, `alt_screen`, `cols`, `rows` |
 | `diff` | `since` | `rev`, `changed` {line index: text}; `rev_expired` if `since` is too old (the result then holds the whole screen) |
 | `shot` | `path` | `path` of a PNG of the current frame, Kitty images included (default: `<dir>/shots/`) |
-| `images` | | `images`: Kitty placements (`id`, `row`, `col`, `rows`, `cols`, `pixel_width`, `pixel_height`, `hash`) |
+| `images` | | `images`: Kitty placements (`id`, `row`, `col`, `rows`, `cols`, `pixel_width`, `pixel_height`, `hash`, and `virtual` for Unicode-placeholder images, bounded by the cells showing them); `[]` when there are none |
 | `status` | | `statuses`: OSC 7501 program statuses (working and blocked ones are cleared when the program exits) |
 | `key` | `keys` (names or chords: `Down`, `Ctrl+C`, `Shift+Tab`, `F5`), `repeat`, `interval`; every name is checked first, so `unknown_key` means nothing was sent | `rev` |
 | `type` | `text`, `interval` | `rev` |
@@ -118,6 +118,13 @@ keyframes/       NNNNNN.json and NNNNNN.ansi, periodic (--keyframe-every) and on
 keyframes/images/<sha256>.png   each image once
 shots/           screenshots taken without a path
 ```
+
+## Images in text
+
+Kitty images placed with Unicode placeholders (U+10EEEE cells) are pictures,
+not text: `screen`, `wait --text`, `diff`, keyframes and tape export see those
+cells as blank. With `cells`, their runs carry `"image": <id>` (default style),
+and `images` lists each one as `virtual`. Screenshots show the pixels.
 
 ## Keyframes
 

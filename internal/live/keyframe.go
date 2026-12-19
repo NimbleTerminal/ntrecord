@@ -59,6 +59,7 @@ type KRun struct {
 	Inverse       bool    `json:"inverse,omitempty"`
 	Invisible     bool    `json:"invisible,omitempty"`
 	Strikethrough bool    `json:"strikethrough,omitempty"`
+	Image         uint32  `json:"image,omitempty"` // cells showing this image through placeholders
 }
 
 type KImage struct {
@@ -68,6 +69,8 @@ type KImage struct {
 	Rows int    `json:"rows"`
 	Cols int    `json:"cols"`
 	Hash string `json:"hash"`
+	// Virtual images are shown through placeholder cells (runs with "image").
+	Virtual bool `json:"virtual,omitempty"`
 }
 
 func kcolor(c render.Color) *KColor {
@@ -135,7 +138,7 @@ func (k *keyframer) write(s *record.Session) (KeyframeResult, *Error) {
 			var kr []KRun
 			for _, run := range line {
 				st := run.Style
-				kr = append(kr, KRun{Col: run.Col, Len: run.Len, Text: run.Text, FG: kcolor(st.FG), BG: kcolor(st.BG),
+				kr = append(kr, KRun{Col: run.Col, Len: run.Len, Text: run.Text, Image: run.Image, FG: kcolor(st.FG), BG: kcolor(st.BG),
 					Bold: st.Bold, Faint: st.Faint, Italic: st.Italic, Underline: st.Underline, Blink: st.Blink,
 					Inverse: st.Inverse, Invisible: st.Invisible, Strikethrough: st.Strikethrough})
 			}
@@ -146,7 +149,7 @@ func (k *keyframer) write(s *record.Session) (KeyframeResult, *Error) {
 			return err
 		}
 		for _, p := range ps {
-			kf.Images = append(kf.Images, KImage{ID: p.ID, Row: p.Row, Col: p.Col, Rows: p.Rows, Cols: p.Cols, Hash: p.Hash})
+			kf.Images = append(kf.Images, KImage{ID: p.ID, Row: p.Row, Col: p.Col, Rows: p.Rows, Cols: p.Cols, Hash: p.Hash, Virtual: p.Virtual})
 			hexsum := strings.TrimPrefix(p.Hash, "sha256:")
 			if _, err := hex.DecodeString(hexsum); err != nil {
 				continue
