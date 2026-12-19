@@ -86,3 +86,55 @@ func TestHashSeesImageSwap(t *testing.T) {
 		t.Fatal("replacing a virtual image's pixels left the visible hash unchanged")
 	}
 }
+
+// Tape mode reads the screen through Text: image cells are blank there too,
+// so waits written from a live session's screen match on replay.
+func TestTextBlanksPlaceholders(t *testing.T) {
+	r := newRenderer(t)
+	writePlaceholderImage(t, r)
+	screen, err := r.Text("Screen")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.ContainsRune(screen, kittyPlaceholder) || !strings.Contains(screen, "\nab   cd\nab") {
+		t.Fatalf("Text(Screen) = %q", screen)
+	}
+	cells, _, _ := r.Cells(0, 0, 0, 0)
+	if want := strings.TrimRight(strings.Join(cells, "\n"), "\n"); screen != want {
+		t.Fatalf("Text and Cells disagree:\n%q\n%q", screen, want)
+	}
+}
+
+// Placeholders naming an image that was never sent (or was deleted) show
+// nothing: blank text and no image id.
+func TestMissingImagePlaceholder(t *testing.T) {
+	r := newRenderer(t)
+	write(t, r, "ab\x1b[38;2;0;0;99m"+placeholderText(0, 0)+placeholderText(0, 1)+"\x1b[0mcd")
+	lines, runs, err := r.Cells(0, 0, 1, 0)
+	if err != nil || lines[0] != "ab  cd" {
+		t.Fatalf("lines = %q, %v", lines, err)
+	}
+	for _, run := range runs[0] {
+		if run.Image != 0 {
+			t.Fatalf("a missing image got an id: %+v", runs[0])
+		}
+	}
+	writePlaceholderImage(t, r) // a real one elsewhere still gets its id
+	_, runs, _ = r.Cells(2, 0, 1, 0)
+	found := false
+	for _, run := range runs[0] {
+		found = found || run.Image == 43
+	}
+	if !found {
+		t.Fatalf("existing image lost its id: %+v", runs[0])
+	}
+}
+
+func TestMissingImagePlaceholderIsPlainBlank(t *testing.T) {
+	r := newRenderer(t)
+	write(t, r, "\x1b[1mab\x1b[0m\x1b[38;2;0;0;99m"+placeholderText(0, 0)+placeholderText(0, 1)+"\x1b[0m")
+	_, runs, _ := r.Cells(0, 0, 1, 0)
+	if len(runs[0]) != 1 || runs[0][0].Text != "ab" || !runs[0][0].Style.Bold {
+		t.Fatalf("missing-image cells after bold text: %+v", runs[0])
+	}
+}

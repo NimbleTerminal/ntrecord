@@ -145,6 +145,7 @@ func (r *Renderer) Cells(row, col, rows, cols int) (lines []string, runs [][]Run
 	if err = r.state.RowIterator(r.rows); err != nil {
 		return nil, nil, err
 	}
+	var images map[[2]uint32]bool // images placeholders can show, looked up once when needed
 	for y := 0; r.rows.Next(); y++ {
 		if y < row || y >= row+rows {
 			continue
@@ -172,8 +173,23 @@ func (r *Renderer) Cells(row, col, rows, cols int) (lines []string, runs [][]Run
 				continue
 			}
 			if ph != nil { // a cell of a Kitty image: blank text, marked run
+				if images == nil {
+					if images, err = r.virtualImageKeys(); err != nil {
+						return nil, nil, err
+					}
+				}
 				id := ph.imageID()
 				text.WriteByte(' ')
+				if !images[[2]uint32{id, ph.placement}] {
+					// No such image: the cell shows nothing, like a blank cell.
+					if n := len(lineRuns); n > 0 && lineRuns[n-1].Style == (Style{}) && lineRuns[n-1].Image == 0 {
+						lineRuns[n-1].Len++
+						lineRuns[n-1].Text += " "
+					} else {
+						lineRuns = append(lineRuns, Run{Col: x - col, Len: 1, Text: " "})
+					}
+					continue
+				}
 				if n := len(lineRuns); n > 0 && lineRuns[n-1].Image == id {
 					lineRuns[n-1].Len++
 					lineRuns[n-1].Text += " "
@@ -316,6 +332,46 @@ func (r *Renderer) cellPlaceholder(prev *placeholderCell) (*placeholderCell, err
 }
 
 func (p *placeholderCell) imageID() uint32 { return p.low | uint32(p.high)<<24 }
+
+// virtualImageKeys lists the (image, placement) pairs placeholder cells can
+// show; placement 0 selects any virtual placement of the image.
+func (r *Renderer) virtualImageKeys() (map[[2]uint32]bool, error) {
+	if err := r.snapshotImages(); err != nil {
+		return nil, err
+	}
+	keys := map[[2]uint32]bool{}
+	for _, p := range r.placements {
+		if p.meta.IsVirtual && p.image != nil {
+			keys[[2]uint32{p.meta.ImageID, p.meta.PlacementID}] = true
+			keys[[2]uint32{p.meta.ImageID, 0}] = true
+		}
+	}
+	return keys, nil
+}
+
+// blankPlaceholders turns each Kitty placeholder cell (U+10EEEE and its
+// diacritics) in a row's text into one space: an image cell has no text.
+func blankPlaceholders(s string) string {
+	if !strings.ContainsRune(s, kittyPlaceholder) {
+		return s
+	}
+	rs := []rune(s)
+	var b strings.Builder
+	for i := 0; i < len(rs); i++ {
+		if rs[i] != kittyPlaceholder {
+			b.WriteRune(rs[i])
+			continue
+		}
+		b.WriteByte(' ')
+		for k := 0; k < 3 && i+1 < len(rs); k++ {
+			if _, ok := placeholderDiacriticIndex[uint32(rs[i+1])]; !ok {
+				break
+			}
+			i++
+		}
+	}
+	return b.String()
+}
 
 // virtualPlacements lists the virtual placements that placeholder cells in
 // the viewport show, each bounded by the cells showing it. r.placements must

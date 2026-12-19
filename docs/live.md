@@ -159,8 +159,11 @@ shots/           screenshots taken without a path
 
 Kitty images placed with Unicode placeholders (U+10EEEE cells) are pictures,
 not text: `screen`, `wait --text`, `diff`, keyframes and tape export see those
-cells as blank. With `cells`, their runs carry `"image": <id>` (default style),
-and `images` lists each one as `virtual`. Screenshots show the pixels.
+cells as blank, and so do tape mode's `Wait+Screen`/`Wait+Line` and `.txt`
+outputs, so an exported tape's waits match on replay. With `cells`, their runs
+carry `"image": <id>` (default style), and `images` lists each one as
+`virtual`. A placeholder naming an image that doesn't exist shows nothing and
+reads as a plain blank, with no id. Screenshots show the pixels.
 
 ## Keyframes
 
