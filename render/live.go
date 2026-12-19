@@ -43,6 +43,9 @@ type Run struct {
 	Len   int    `json:"len"`
 	Text  string `json:"text"`
 	Style Style  `json:"style"`
+	// Image is the id of the Kitty image these cells show through Unicode
+	// placeholders; their text is blank and their style default.
+	Image uint32 `json:"image,omitempty"`
 }
 
 // Cursor is the cursor's cell position in the viewport and whether it shows.
@@ -63,7 +66,10 @@ type Placement struct {
 	PixelWidth  int    `json:"pixel_width"`
 	PixelHeight int    `json:"pixel_height"`
 	Hash        string `json:"hash"`
-	image       *image.NRGBA
+	// Virtual placements are shown through Unicode placeholder cells; Row,
+	// Col, Rows and Cols bound the cells currently showing it.
+	Virtual bool `json:"virtual,omitempty"`
+	image   *image.NRGBA
 }
 
 type colorJSON struct {
@@ -150,8 +156,31 @@ func (r *Renderer) Cells(row, col, rows, cols int) (lines []string, runs [][]Run
 		var lineRuns []Run
 		lastText := 0 // text length up to the last non-blank cell
 		lastRun := 0  // runs up to the last run that isn't a blank default
+		var prev *placeholderCell
 		for x := 0; r.cells.Next(); x++ {
-			if x < col || x >= col+cols {
+			if x >= col+cols {
+				continue
+			}
+			// Placeholders inherit from the cell to their left, so decode
+			// from the start of the row even when the region starts later.
+			ph, e := r.cellPlaceholder(prev)
+			if e != nil {
+				return nil, nil, e
+			}
+			prev = ph
+			if x < col {
+				continue
+			}
+			if ph != nil { // a cell of a Kitty image: blank text, marked run
+				id := ph.imageID()
+				text.WriteByte(' ')
+				if n := len(lineRuns); n > 0 && lineRuns[n-1].Image == id {
+					lineRuns[n-1].Len++
+					lineRuns[n-1].Text += " "
+				} else {
+					lineRuns = append(lineRuns, Run{Col: x - col, Len: 1, Text: " ", Image: id})
+				}
+				lastRun = len(lineRuns)
 				continue
 			}
 			raw, e := r.cells.Raw()
@@ -186,7 +215,7 @@ func (r *Renderer) Cells(row, col, rows, cols int) (lines []string, runs [][]Run
 				}
 			}
 			cellText := text.String()[before:]
-			if n := len(lineRuns); n > 0 && lineRuns[n-1].Style == s {
+			if n := len(lineRuns); n > 0 && lineRuns[n-1].Style == s && lineRuns[n-1].Image == 0 {
 				lineRuns[n-1].Len++
 				lineRuns[n-1].Text += cellText
 			} else {
@@ -198,7 +227,7 @@ func (r *Renderer) Cells(row, col, rows, cols int) (lines []string, runs [][]Run
 		}
 		lineRuns = lineRuns[:lastRun]
 		// A default-style run ending the line stops at its last visible character.
-		if n := len(lineRuns); n > 0 && lineRuns[n-1].Style == (Style{}) {
+		if n := len(lineRuns); n > 0 && lineRuns[n-1].Style == (Style{}) && lineRuns[n-1].Image == 0 {
 			last := &lineRuns[n-1]
 			trimmed := strings.TrimRight(last.Text, " ")
 			last.Len -= len(last.Text) - len(trimmed)
@@ -252,7 +281,7 @@ func (r *Renderer) Placements() ([]Placement, error) {
 	var out []Placement
 	for _, p := range r.placements {
 		if p.image == nil || p.meta.IsVirtual {
-			continue
+			continue // virtual placements are found through their cells below
 		}
 		g := p.geometry
 		sum := sha256.Sum256(p.image.Pix)
@@ -261,6 +290,101 @@ func (r *Renderer) Placements() ([]Placement, error) {
 			Rows: int(g.GridRows), Cols: int(g.GridCols),
 			PixelWidth: p.image.Bounds().Dx(), PixelHeight: p.image.Bounds().Dy(),
 			Hash: "sha256:" + hex.EncodeToString(sum[:]), image: p.image,
+		})
+	}
+	virtual, err := r.virtualPlacements()
+	if err != nil {
+		return nil, err
+	}
+	return append(out, virtual...), nil
+}
+
+// cellPlaceholder decodes the current cell of r.cells if it is a Kitty
+// Unicode placeholder, inheriting omitted fields from prev (the cell to its left).
+func (r *Renderer) cellPlaceholder(prev *placeholderCell) (*placeholderCell, error) {
+	text, err := r.cells.Graphemes()
+	if err != nil || len(text) == 0 || text[0] != kittyPlaceholder {
+		return nil, err
+	}
+	st, err := r.cells.Style()
+	if err != nil {
+		return nil, err
+	}
+	p := decodePlaceholder(text, st.FgColor(), st.UnderlineColor())
+	p.inherit(prev)
+	return p, nil
+}
+
+func (p *placeholderCell) imageID() uint32 { return p.low | uint32(p.high)<<24 }
+
+// virtualPlacements lists the virtual placements that placeholder cells in
+// the viewport show, each bounded by the cells showing it. r.placements must
+// be current (snapshotImages).
+func (r *Renderer) virtualPlacements() ([]Placement, error) {
+	type key struct{ image, placement uint32 }
+	targets := map[key]placement{}
+	for _, p := range r.placements {
+		if !p.meta.IsVirtual || p.image == nil {
+			continue
+		}
+		targets[key{p.meta.ImageID, p.meta.PlacementID}] = p
+		k := key{p.meta.ImageID, 0} // placement 0 selects any virtual placement
+		if old, ok := targets[k]; !ok || p.meta.PlacementID < old.meta.PlacementID {
+			targets[k] = p
+		}
+	}
+	if len(targets) == 0 {
+		return nil, nil
+	}
+	if err := r.state.Update(r.term); err != nil {
+		return nil, err
+	}
+	if err := r.state.RowIterator(r.rows); err != nil {
+		return nil, err
+	}
+	type box struct {
+		p                      placement
+		top, left, bottom, rgt int
+	}
+	var order []key
+	boxes := map[key]*box{}
+	for y := 0; r.rows.Next(); y++ {
+		if err := r.rows.Cells(r.cells); err != nil {
+			return nil, err
+		}
+		var prev *placeholderCell
+		for x := 0; r.cells.Next(); x++ {
+			ph, err := r.cellPlaceholder(prev)
+			if err != nil {
+				return nil, err
+			}
+			prev = ph
+			if ph == nil {
+				continue
+			}
+			t, ok := targets[key{ph.imageID(), ph.placement}]
+			if !ok {
+				continue
+			}
+			k := key{t.meta.ImageID, t.meta.PlacementID}
+			b := boxes[k]
+			if b == nil {
+				b = &box{p: t, top: y, left: x, bottom: y, rgt: x}
+				boxes[k] = b
+				order = append(order, k)
+			}
+			b.top, b.left = min(b.top, y), min(b.left, x)
+			b.bottom, b.rgt = max(b.bottom, y), max(b.rgt, x)
+		}
+	}
+	var out []Placement
+	for _, k := range order {
+		b := boxes[k]
+		sum := sha256.Sum256(b.p.image.Pix)
+		out = append(out, Placement{
+			ID: k.image, Row: b.top, Col: b.left, Rows: b.bottom - b.top + 1, Cols: b.rgt - b.left + 1,
+			PixelWidth: b.p.image.Bounds().Dx(), PixelHeight: b.p.image.Bounds().Dy(),
+			Hash: "sha256:" + hex.EncodeToString(sum[:]), Virtual: true, image: b.p.image,
 		})
 	}
 	return out, nil
@@ -332,6 +456,7 @@ func (f VisibleState) Hash() uint64 {
 		for _, run := range f.Runs[i] {
 			num(run.Col)
 			num(run.Len)
+			num(int(run.Image))
 			s := run.Style
 			h.Write([]byte{byte(s.FG.Kind), s.FG.Index, s.FG.R, s.FG.G, s.FG.B, byte(s.BG.Kind), s.BG.Index, s.BG.R, s.BG.G, s.BG.B})
 			flags := 0
@@ -355,6 +480,9 @@ func (f VisibleState) Hash() uint64 {
 	}
 	for _, p := range f.Placements {
 		h.Write([]byte(p.Hash))
+		if p.Virtual {
+			num(1)
+		}
 		num(p.Row)
 		num(p.Col)
 		num(p.Rows)

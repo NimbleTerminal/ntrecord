@@ -11,7 +11,8 @@
   and markers, a log of every request, and keyframes) and can be exported as a
   tape. `--interactive` records a person driving instead. Every revision's
   screen is kept as made (`screen --rev`), and `events --frames` streams each
-  one. Session files are private (0600).
+  one. Session files are private (0600). Kitty images shown through Unicode
+  placeholders read as blank cells and are listed by `images`.
 - `render`: `Cells`, `Cursor`, `Title`, `AltScreen`, `Placements`,
   `PlacementImage`, `VisibleState`, `VisibleHash` and `Mouse`.
 - `asciicast`: `Writer.Input` and `Writer.Marker`.

@@ -158,7 +158,8 @@ ntrecord ctl --info /tmp/s.json stop
   same frame), `wait --exit`. Default timeout 30s.
 - `screen --cells` adds style runs; `diff REV` lists lines changed since a revision
   (every visible change bumps `rev`); `screen --rev N` shows revision N as it
-  was; `events --frames` streams every revision's screen.
+  was; `events --frames` streams every revision's screen. Kitty images read as
+  blank cells; `images` says where they are, and `shot` shows them.
 - Exit status: 0 ok, 1 the request failed, 2 bad invocation, exit status 3 means a
   wait timed out. `--json` prints the raw response.
 - `--interactive` lets a person drive from this terminal while socket clients
