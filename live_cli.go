@@ -33,7 +33,8 @@ Flags:
   --socket PATH        control socket (default: a private directory)
   --info PATH          write {"socket","pid","dir","session"} as JSON once ready
   --dir DIR            session directory (default ./ntrecord-live-<session>)
-  --cols N --rows N    terminal size (default 120x36)
+  --cols N --rows N    terminal size (default 120x36; with --interactive,
+                       your terminal's size, followed as it changes)
   --theme NAME         theme, as for tapes
   --font-size N        font size in pixels
   --keyframe-every D   periodic keyframes (default 10s; 0 turns them off)
@@ -79,6 +80,21 @@ func writeJSONAtomic(path string, v any) error {
 		return err
 	}
 	return os.Rename(tmp.Name(), path)
+}
+
+// followSize resizes s to the terminal at fd each time winch fires, until
+// done closes.
+func followSize(done <-chan struct{}, fd int, s interface{ Resize(cols, rows int) error }, winch <-chan os.Signal) {
+	for {
+		select {
+		case <-done:
+			return
+		case <-winch:
+			if w, h, err := term.GetSize(fd); err == nil {
+				_ = s.Resize(w, h)
+			}
+		}
+	}
 }
 
 // prepareSocket picks or checks the socket path. A path in a directory that
@@ -176,14 +192,24 @@ func liveCommand(args []string, stdout, stderr io.Writer) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	sizeSet := false // --cols or --rows given: a fixed size
+	fs.Visit(func(f *flag.Flag) { sizeSet = sizeSet || f.Name == "cols" || f.Name == "rows" })
+	followTerminal := false
 	o := record.SessionOptions{Config: cfg, Command: command, Dir: dir}
 	notes := stdout
 	if *interactive {
 		notes = stderr
 		o.Input, o.Output = os.Stdin, stdout
 		if term.IsTerminal(int(os.Stdin.Fd())) {
-			if w, h, err := term.GetSize(int(os.Stdin.Fd())); err == nil && (w < *cols || h < *rows) {
-				fmt.Fprintf(stderr, "ntrecord live: your terminal is %dx%d, smaller than the session's %dx%d\n", w, h, *cols, *rows)
+			w, h, err := term.GetSize(int(os.Stdin.Fd()))
+			switch {
+			case err != nil:
+			case !sizeSet: // the session is your terminal, and follows it
+				cfg.Cols, cfg.Rows = w, h
+				o.Config = cfg
+				followTerminal = true
+			case w < cfg.Cols || h < cfg.Rows:
+				fmt.Fprintf(stderr, "ntrecord live: your terminal is %dx%d, smaller than the session's %dx%d\n", w, h, cfg.Cols, cfg.Rows)
 			}
 			state, err := term.MakeRaw(int(os.Stdin.Fd()))
 			if err != nil {
@@ -197,7 +223,13 @@ func liveCommand(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	started := time.Now()
-	sf := sessionFile{Session: id, Program: command, Cols: *cols, Rows: *rows, Theme: *theme, Start: started, Version: version}
+	if followTerminal {
+		winch := make(chan os.Signal, 1)
+		signal.Notify(winch, syscall.SIGWINCH)
+		defer signal.Stop(winch)
+		go followSize(s.Done(), int(os.Stdin.Fd()), s, winch)
+	}
+	sf := sessionFile{Session: id, Program: command, Cols: o.Config.Cols, Rows: o.Config.Rows, Theme: *theme, Start: started, Version: version}
 	if err := writeJSONAtomic(filepath.Join(dir, "session.json"), sf); err != nil {
 		s.Stop(0)
 		return err

@@ -129,6 +129,11 @@ func ExportTape(dir string, w io.Writer) error {
 		case "shot":
 			shots++
 			fmt.Fprintf(&b, "Screenshot shot%d.png\n", shots)
+		case "resize":
+			var a ResizeArgs
+			json.Unmarshal(e.Args, &a)
+			fmt.Fprintf(&b, "# resize %dx%d (no tape equivalent: a tape keeps one size)\n", a.Cols, a.Rows)
+			prev = e.ScreenAfter
 		case "mark":
 			var a MarkArgs
 			json.Unmarshal(e.Args, &a)

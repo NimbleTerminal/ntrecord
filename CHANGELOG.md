@@ -12,10 +12,12 @@
   tape. `--interactive` records a person driving instead. Every revision's
   screen is kept as made (`screen --rev`), and `events --frames` streams each
   one. Session files are private (0600). Kitty images shown through Unicode
-  placeholders read as blank cells and are listed by `images`.
+  placeholders read as blank cells and are listed by `images`. `ctl resize`
+  resizes the terminal; `--interactive` sessions take and follow your
+  terminal's size.
 - `render`: `Cells`, `Cursor`, `Title`, `AltScreen`, `Placements`,
-  `PlacementImage`, `VisibleState`, `VisibleHash` and `Mouse`.
-- `asciicast`: `Writer.Input` and `Writer.Marker`.
+  `PlacementImage`, `VisibleState`, `VisibleHash`, `Mouse` and `Resize`.
+- `asciicast`: `Writer.Input`, `Writer.Marker` and `Writer.Resize`.
 
 ## `v0.4.0` (2026-12-13)
 

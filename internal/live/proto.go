@@ -232,6 +232,11 @@ type KeyframeResult struct {
 	Rev  uint64 `json:"rev"`
 }
 
+type ResizeArgs struct {
+	Cols int `json:"cols"`
+	Rows int `json:"rows"`
+}
+
 type EventsArgs struct {
 	Since  *uint64 `json:"since,omitempty"`  // replay every revision after this one; omitted: from now
 	Frames bool    `json:"frames,omitempty"` // rev events carry lines, cursor, title
@@ -253,6 +258,8 @@ type Event struct {
 	Cursor    *render.Cursor `json:"cursor,omitempty"`
 	Title     string         `json:"title,omitempty"`
 	AltScreen bool           `json:"alt_screen,omitempty"`
+	Cols      int            `json:"cols,omitempty"`
+	Rows      int            `json:"rows,omitempty"`
 }
 
 type ExportArgs struct {

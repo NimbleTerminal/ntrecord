@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"strings"
 	"testing"
 	"time"
 )
@@ -66,5 +67,19 @@ func TestWriterMarkerNeedsLabel(t *testing.T) {
 	w, _ := NewWriter(&buf, Terminal{Cols: 10, Rows: 2})
 	if err := w.Marker(0, ""); err == nil {
 		t.Fatal("empty marker accepted (End uses the empty marker)")
+	}
+}
+
+func TestWriterResize(t *testing.T) {
+	var buf bytes.Buffer
+	w, _ := NewWriter(&buf, Terminal{Cols: 10, Rows: 2})
+	if err := w.Resize(time.Second, 30, 5); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), `"r","30x5"]`) {
+		t.Fatalf("cast:\n%s", buf.String())
+	}
+	if err := w.Resize(time.Second, 0, 5); err == nil {
+		t.Fatal("Resize to 0 columns succeeded")
 	}
 }

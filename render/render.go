@@ -38,6 +38,7 @@ type Renderer struct {
 	closed                               bool
 	config                               Config
 	outputWidth, outputHeight, barHeight int
+	extrasX, extrasY                     int // decoration pixels around the grid
 	blinkStart                           time.Time
 	frame                                *image.RGBA
 	frameBlinks, frameBlinkOn            bool
@@ -53,8 +54,8 @@ type Renderer struct {
 	statuses                             []ProgramStatus // oldest update first; at most 256
 	holdUntil                            time.Time
 	writeTime                            time.Time
-	// Dimensions are read-only after New. Width/Height exclude decorations;
-	// OutputSize reports the complete output image dimensions.
+	// Dimensions are read-only; Resize changes them. Width/Height exclude
+	// decorations; OutputSize reports the complete output image dimensions.
 	Cols, Rows, Width, Height, CellWidth, CellHeight int
 }
 
@@ -74,6 +75,29 @@ func EngineInfo() (Engine, error) {
 	return Engine{Version: info.VersionString, KittyGraphics: info.KittyGraphics, SIMD: info.SIMD}, nil
 }
 
+// Resize changes the grid to cols×rows, as resizing a terminal window would:
+// the engine reflows its content, and size reports, frames and mouse encoding
+// follow. Decorations (padding, margin, window bar) keep their pixel size, so
+// the output grows or shrinks with the grid. Resize does not signal a
+// program; resizing its PTY is the caller's job.
+func (r *Renderer) Resize(cols, rows int) error {
+	if cols < 1 || cols > 8192 || rows < 1 || rows > 8192 {
+		return fmt.Errorf("grid dimensions must be between 1 and 8192")
+	}
+	w, h := cols*r.CellWidth, rows*r.CellHeight
+	ow, oh := w+r.extrasX, h+r.extrasY
+	if ow > 8192 || oh > 8192 || ow*oh > 16*1024*1024 {
+		return fmt.Errorf("viewport must be <=8192 pixels per side and <=16 megapixels")
+	}
+	if err := r.term.Resize(uint16(cols), uint16(rows), uint32(r.CellWidth), uint32(r.CellHeight)); err != nil {
+		return err
+	}
+	r.Cols, r.Rows, r.Width, r.Height = cols, rows, w, h
+	r.outputWidth, r.outputHeight = ow, oh
+	r.frame = nil
+	return nil
+}
+
 // New creates a fixed-size terminal. It does not launch a process or open a PTY.
 // It requires the native libghostty-vt library at build/link time.
 func New(c Config) (_ *Renderer, err error) {
@@ -89,6 +113,7 @@ func New(c Config) (_ *Renderer, err error) {
 	}
 	extrasX := 2 * (c.Padding + c.Margin)
 	extrasY := extrasX + r.barHeight
+	r.extrasX, r.extrasY = extrasX, extrasY
 	defer func() {
 		if err != nil {
 			r.Close()

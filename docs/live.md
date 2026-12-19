@@ -26,7 +26,13 @@ ntrecord live [--socket PATH] [--info PATH] [--dir DIR] [--cols N] [--rows N]
   it ends the program first, so `events` streams deliver the exit; a `stop`
   whose client hangs up before the answer still stops the server. It prints `socket:`, `dir:` and,
   at the end, `exit:`; the program's exit status is also in `session.json`.
-- The size is fixed for the session's life.
+- The size starts at `--cols`×`--rows` (120×36). With `--interactive` and no
+  size flags, it is your terminal's size and follows it as you resize the
+  window. Otherwise `resize` changes it: the screen reflows, the program gets
+  SIGWINCH, the cast records an `r` event, and a new revision begins.
+  Two limits follow: ntrecord can't yet render a cast with resizes to video
+  (playback keeps one grid), and an exported tape keeps the starting size,
+  with each resize left as a comment.
 
 ## Wire format
 
@@ -85,7 +91,8 @@ subscribing after the program has exited gets the exit at once.
 | `wait` | one of `text` (regexp, with `scope`/`region`), `stable` (duration), `status` {`state`,`app`,`id`,`kind`}, `exit`; plus `timeout` (default 30s); a region outside the screen is `bad_request` | `rev`, `matched`, `exit` |
 | `keyframe` | | `path`, `rev` |
 | `mark` | `note` | `rev`; a labelled marker in the cast |
-| `events` | `since`, `frames`, `cells` | the connection becomes a stream of `{"event":"rev"\|"gap"\|"exit","rev","t","exit","from","to"}` lines; with `frames`, rev events add `lines`, `cursor`, `title`, `alt_screen` (and `runs` with `cells`) |
+| `resize` | `cols`, `rows` (an input op: `read_only` when a person drives) | `rev` once the program has redrawn |
+| `events` | `since`, `frames`, `cells` | the connection becomes a stream of `{"event":"rev"\|"gap"\|"exit","rev","t","exit","from","to"}` lines; with `frames`, rev events add `lines`, `cursor`, `title`, `alt_screen`, `cols`, `rows` (and `runs` with `cells`) |
 | `export` | `format` (`tape`), `path`; refused for `--interactive` sessions (the person's input is only in the cast) | `path` |
 | `stop` | `signal` (`HUP` default, `INT`, `TERM`, `KILL`): sent to the program and its session, which get 2s to exit before the hangup | `exit` |
 

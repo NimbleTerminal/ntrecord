@@ -17,7 +17,9 @@ import (
 
 // inputOps change what the program receives: refused for interactive
 // sessions, and logged with the screen they produced.
-var inputOps = map[string]bool{"key": true, "type": true, "paste": true, "mouse": true}
+// inputOps act on the program, so a session a person drives refuses them.
+// resize is one: the person's terminal owns the size.
+var inputOps = map[string]bool{"key": true, "type": true, "paste": true, "mouse": true, "resize": true}
 
 func (sv *Server) dispatch(ctx context.Context, conn int, req Request) Response {
 	revBefore := sv.s.Rev()
@@ -155,6 +157,12 @@ func (sv *Server) do(ctx context.Context, req Request) (any, *Error) {
 			return nil, e
 		}
 		return sv.export(a)
+	case "resize":
+		var a ResizeArgs
+		if e := bind(req, &a); e != nil {
+			return nil, e
+		}
+		return sv.resize(a)
 	case "stop":
 		var a StopArgs
 		if e := bind(req, &a); e != nil {
@@ -408,6 +416,20 @@ func (sv *Server) typeText(a TypeArgs) (any, *Error) {
 
 // settle waits up to 300ms for the input to change the screen, then until the
 // screen has been quiet for 50ms, at most a second in all.
+func (sv *Server) resize(a ResizeArgs) (any, *Error) {
+	if a.Cols < 1 || a.Rows < 1 {
+		return nil, Errorf(CodeBadRequest, "resize: cols and rows are required, each at least 1")
+	}
+	if err := sv.s.Resize(a.Cols, a.Rows); err != nil {
+		if e := sendErr(err); e != nil {
+			return nil, e
+		}
+		return nil, Errorf(CodeBadRequest, "resize to %dx%d: %v", a.Cols, a.Rows, err)
+	}
+	sv.settle() // let the program redraw for its new size
+	return RevResult{Rev: sv.s.Rev()}, nil
+}
+
 func (sv *Server) settle() {
 	ch, unsub := sv.s.Subscribe()
 	defer unsub()

@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/creack/pty"
 	"nimbleterminal.dev/ntrecord/asciicast"
 	"nimbleterminal.dev/ntrecord/internal/renderconfig"
 	"nimbleterminal.dev/ntrecord/internal/tape"
@@ -439,6 +440,37 @@ func (s *Session) process(batch [][]byte) {
 	if changed {
 		s.publish(SessionEvent{Kind: "rev", Rev: rev, At: s.Elapsed()})
 	}
+}
+
+// Resize changes the terminal to cols×rows, as resizing its window would:
+// the screen reflows, the recording notes the new size, a revision is made
+// for it, and the program gets SIGWINCH.
+func (s *Session) Resize(cols, rows int) error {
+	select {
+	case <-s.done:
+		return ErrProgramExited
+	default:
+	}
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return ErrSessionEnded
+	}
+	if err := s.r.Resize(cols, rows); err != nil {
+		s.mu.Unlock()
+		return err
+	}
+	_ = s.cast.Resize(s.Elapsed(), cols, rows)
+	changed := s.captureLocked()
+	rev, w, h := s.rev, s.r.Width, s.r.Height
+	s.mu.Unlock()
+	// The renderer is resized first, so the program's redraw for the new size
+	// lands on a grid of that size.
+	err := pty.Setsize(s.prog.ptmx, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows), X: uint16(w), Y: uint16(h)})
+	if changed {
+		s.publish(SessionEvent{Kind: "rev", Rev: rev, At: s.Elapsed()})
+	}
+	return err
 }
 
 // signalGrace is how long Stop waits for the program to act on a signal
