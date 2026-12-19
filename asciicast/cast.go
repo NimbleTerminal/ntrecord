@@ -263,3 +263,24 @@ func (w *Writer) End(at time.Duration) error {
 	}
 	return w.event(at, "m", "")
 }
+
+// Input writes bytes sent to the program (an "i" event) at an absolute,
+// nondecreasing timestamp.
+func (w *Writer) Input(at time.Duration, b []byte) error {
+	if w.err == nil && at < w.held {
+		w.err = fmt.Errorf("asciicast input time moved backwards")
+	}
+	return w.event(at, "i", string(b))
+}
+
+// Marker writes a labelled marker (an "m" event), such as a task boundary. The
+// label must not be empty: End writes the unlabelled marker.
+func (w *Writer) Marker(at time.Duration, label string) error {
+	if label == "" {
+		return fmt.Errorf("asciicast marker needs a label")
+	}
+	if w.err == nil && at < w.held {
+		w.err = fmt.Errorf("asciicast marker time moved backwards")
+	}
+	return w.event(at, "m", label)
+}
