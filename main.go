@@ -29,6 +29,10 @@ func main() {
 	defer signal.Stop(sigpipe)
 	if err := run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, "ntrecord:", err)
+		var ce *codedError
+		if errors.As(err, &ce) {
+			os.Exit(ce.code)
+		}
 		os.Exit(1)
 	}
 }
@@ -37,6 +41,8 @@ const usage = `Usage: ntrecord [-mode realtime|deterministic] <file.tape>
        ntrecord record [-o output] [-shell executable] [-cols n] [-rows n] [-font-size pixels] [-- command args...]
        ntrecord play <file.cast> [-paused] [-speed n]
        ntrecord render <file.cast> -o <output> [-font-size pixels] [-fps n] [-speed n]
+       ntrecord live [flags] -- <program> [args...]
+       ntrecord ctl [--socket PATH | --info PATH] [--json] <op> [args]
        ntrecord validate <file.tape>...
        ntrecord doctor
        ntrecord skill show
@@ -48,6 +54,8 @@ passes and captures animations. deterministic runs a virtual clock: each step is
 held as long as the tape says, once the program settles, so the same tape gives
 the same recording and Sleep costs no real time. Use Wait for anything slow.
 
+live runs a program with a control socket so another process (an agent, a test)
+can drive and observe it; ctl is that client. Both record everything.
 validate checks tapes (syntax, fonts, themes, Require, outputs) without recording.
 doctor checks that this machine can record.
 skill show prints the skill that teaches an agent to use ntrecord; skill install
@@ -99,6 +107,10 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return validate(paths, stdout, stderr)
 	case "skill":
 		return skillCommand(args[1:], stdout, stderr)
+	case "live":
+		return liveCommand(args[1:], stdout, stderr)
+	case "ctl":
+		return ctlCommand(args[1:], stdout, stderr)
 	case "doctor":
 		rest, help, err := verbArgs("doctor", args[1:])
 		if help {
