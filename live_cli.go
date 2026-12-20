@@ -43,7 +43,10 @@ Flags:
                        (default 1s; 0 answers at once)
   --interactive        attach this terminal: a person drives, socket clients observe;
                        ends when the program exits
-  --exit-with-program  stop serving when the program exits`
+  --linger D           after the program exits, keep answering (its last screen,
+                       its exit) for D, then stop (default 30s); "forever" keeps
+                       serving until a stop
+  --exit-with-program  stop serving as soon as the program exits (--linger 0)`
 
 type sessionFile struct {
 	Session string     `json:"session"`
@@ -155,11 +158,21 @@ func liveCommand(args []string, stdout, stderr io.Writer) error {
 	settle := fs.Duration("settle", time.Second, "")
 	interactive := fs.Bool("interactive", false, "")
 	exitWithProgram := fs.Bool("exit-with-program", false, "")
+	lingerFlag := fs.String("linger", "30s", "")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
 		}
 		return err
+	}
+	exitWith, linger, err := parseLinger(*lingerFlag)
+	if err != nil {
+		return err
+	}
+	if *exitWithProgram || *interactive {
+		// A person driving from this terminal is done when their program is:
+		// otherwise they'd be left in a raw terminal with nothing to type into.
+		exitWith, linger = true, 0
 	}
 	command := fs.Args()
 	if len(command) == 0 {
@@ -231,9 +244,7 @@ func liveCommand(args []string, stdout, stderr io.Writer) error {
 		s.Stop(0)
 		return err
 	}
-	// A person driving from this terminal is done when their program is:
-	// otherwise they'd be left in a raw terminal with nothing to type into.
-	sv, err := live.Listen(socket, s, dir, live.ServerOptions{Settle: settle, KeyframeEvery: *keyframeEvery, ExitWithProgram: *exitWithProgram || *interactive, SessionID: id, Program: command})
+	sv, err := live.Listen(socket, s, dir, live.ServerOptions{Settle: settle, KeyframeEvery: *keyframeEvery, ExitWithProgram: exitWith, Linger: linger, SessionID: id, Program: command})
 	if err != nil {
 		s.Stop(0)
 		return err
@@ -266,4 +277,20 @@ func liveCommand(args []string, stdout, stderr io.Writer) error {
 	fmt.Fprintf(notes, "exit: %d\n", code)
 	_ = stopErr
 	return serveErr
+}
+
+// parseLinger reads --linger: a duration (0 stops as soon as the program
+// exits) or "forever" (serve until a stop, as before lingering).
+func parseLinger(v string) (exitWithProgram bool, linger time.Duration, err error) {
+	if v == "forever" {
+		return false, 0, nil
+	}
+	d, err := time.ParseDuration(v)
+	if v == "0" {
+		d, err = 0, nil
+	}
+	if err != nil || d < 0 {
+		return false, 0, fmt.Errorf("live: --linger takes a duration like 30s, 0 or forever, not %q", v)
+	}
+	return true, d, nil
 }

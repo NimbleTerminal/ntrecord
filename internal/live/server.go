@@ -17,7 +17,10 @@ import (
 // ServerOptions configures a Server.
 type ServerOptions struct {
 	KeyframeEvery   time.Duration // periodic keyframes; 0 disables them
-	ExitWithProgram bool          // stop serving when the program exits
+	ExitWithProgram bool          // stop serving when the program exits (after Linger)
+	// Linger is how long, with ExitWithProgram, the server keeps answering
+	// after the program exits (its last screen, its exit) before it closes.
+	Linger time.Duration
 	// Settle is how long input ops wait at most for the screen to settle
 	// before answering, unless a request says otherwise; nil means 1s.
 	Settle    *time.Duration
@@ -86,7 +89,7 @@ func Listen(socketPath string, s *record.Session, dir string, opt ServerOptions)
 }
 
 // Serve accepts connections until ctx ends, a client sends stop, or (with
-// ExitWithProgram) the program exits. Then it closes the server.
+// ExitWithProgram) Linger after the program exits. Then it closes the server.
 func (sv *Server) Serve(ctx context.Context) error {
 	sv.wg.Add(1) // the accept loop: connections are added while it holds a count
 	go func() {
@@ -109,6 +112,7 @@ func (sv *Server) Serve(ctx context.Context) error {
 	if sv.opt.ExitWithProgram {
 		exited = sv.s.Done()
 	}
+	var linger <-chan time.Time // set once the program exits, with a Linger
 	var tick <-chan time.Time
 	if sv.opt.KeyframeEvery > 0 {
 		t := time.NewTicker(sv.opt.KeyframeEvery)
@@ -124,6 +128,12 @@ func (sv *Server) Serve(ctx context.Context) error {
 		case <-sv.stop:
 			return sv.Close()
 		case <-exited:
+			if sv.opt.Linger <= 0 {
+				return sv.Close()
+			}
+			exited = nil
+			linger = time.After(sv.opt.Linger)
+		case <-linger:
 			return sv.Close()
 		case <-sv.ctx.Done():
 			return nil
