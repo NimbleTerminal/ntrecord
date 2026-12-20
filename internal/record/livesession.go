@@ -111,6 +111,10 @@ type Session struct {
 	loopDone chan struct{}
 	stopOnce sync.Once
 	stopErr  error
+	// Set by Stop: whether the program was still running (Stop ended it),
+	// and Stop's error without the program's exit.
+	endedByStop bool
+	finishErr   error
 }
 
 // StartSession starts the program and begins recording to o.Dir/session.cast.
@@ -485,6 +489,7 @@ func (s *Session) Stop(sig syscall.Signal) error {
 		select {
 		case <-s.done:
 		default:
+			s.endedByStop = true
 			if sig != 0 {
 				// The program leads its session: signal it as well as the rest,
 				// and give it a moment to act on the signal before hanging up.
@@ -515,6 +520,7 @@ func (s *Session) Stop(sig syscall.Signal) error {
 		case <-s.prog.exit:
 		case <-time.After(time.Second):
 		}
+		s.finishErr = errors.Join(castErr, closeErr)
 		s.stopErr = errors.Join(s.prog.exitErr, castErr, closeErr)
 		if s.stopErr != nil && s.prog.exitErr == nil {
 			s.stopErr = fmt.Errorf("finishing the recording: %w", s.stopErr)
@@ -522,6 +528,14 @@ func (s *Session) Stop(sig syscall.Signal) error {
 	})
 	return s.stopErr
 }
+
+// EndedByStop reports whether the program was still running when Stop was
+// called, so Stop's signal (or hang-up) is what ended it.
+func (s *Session) EndedByStop() bool { return s.endedByStop }
+
+// FinishErr is Stop's error without the program's exit: a failure to finish
+// the recording.
+func (s *Session) FinishErr() error { return s.finishErr }
 
 // ExitErr is the program's exit error (nil for status 0). It is meaningful
 // once Done is closed.

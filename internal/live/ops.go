@@ -542,13 +542,23 @@ func (sv *Server) export(a ExportArgs) (any, *Error) {
 var signals = map[string]syscall.Signal{"": 0, "HUP": 0, "INT": syscall.SIGINT, "TERM": syscall.SIGTERM, "KILL": syscall.SIGKILL}
 
 func (sv *Server) stopProgram(a StopArgs) (any, *Error) {
-	sig, ok := signals[strings.ToUpper(strings.TrimPrefix(a.Signal, "SIG"))]
+	name := strings.TrimPrefix(strings.ToUpper(a.Signal), "SIG")
+	sig, ok := signals[name]
 	if !ok {
 		return nil, Errorf(CodeBadRequest, "stop: signal %q: want HUP, INT, TERM or KILL", a.Signal)
 	}
 	err := sv.s.Stop(sig)
 	exit := exitCode(sv.s.ExitErr())
 	res := StopResult{Exit: &exit}
+	if sv.s.EndedByStop() {
+		// The program died of the stop that was asked for: not an error.
+		res.Stopped = true
+		res.Signal = name
+		if res.Signal == "" {
+			res.Signal = "HUP"
+		}
+		err = sv.s.FinishErr()
+	}
 	if err != nil {
 		res.Error = err.Error()
 	}

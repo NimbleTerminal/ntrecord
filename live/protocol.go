@@ -319,6 +319,14 @@ type StopArgs struct {
 }
 
 type StopResult struct {
-	Exit  *int   `json:"exit,omitempty"`
+	Exit *int `json:"exit,omitempty"`
+	// Stopped is set when the program was still running and stop ended it,
+	// with Signal: HUP (the terminal closing) unless another was asked for.
+	// Its exit then comes from that signal and is not an error. Unset, Exit
+	// is the program's own, from before stop.
+	Stopped bool   `json:"stopped,omitempty"`
+	Signal  string `json:"signal,omitempty"`
+	// Error is a failure to stop or to finish the recording, or the program's
+	// own failure when it had exited before stop.
 	Error string `json:"error,omitempty"`
 }

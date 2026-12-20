@@ -469,3 +469,44 @@ func TestInputAfterExitIsExited(t *testing.T) {
 		}
 	}
 }
+
+// socketGone waits up to d for the server to remove its socket (it does on Close).
+func socketGone(sock string, d time.Duration) bool {
+	deadline := time.Now().Add(d)
+	for time.Now().Before(deadline) {
+		if _, err := os.Lstat(sock); os.IsNotExist(err) {
+			return true
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return false
+}
+
+// After the program exits, a lingering server still answers (the final
+// screen, the exit), then closes on its own.
+func TestLingerServesThenCloses(t *testing.T) {
+	h := startServerWith(t, `echo bye`, false, ServerOptions{ExitWithProgram: true, Linger: 500 * time.Millisecond})
+	c := h.dial()
+	c.ok("wait", map[string]any{"exit": true, "timeout": "5s"})
+	if got := lines(h.dial().ok("screen", nil)); !strings.Contains(got, "bye") {
+		t.Fatalf("screen during the linger:\n%s", got)
+	}
+	if socketGone(h.socket, 200*time.Millisecond) {
+		t.Fatal("closed before the linger ended")
+	}
+	if !socketGone(h.socket, 3*time.Second) {
+		t.Fatal("still serving after the linger")
+	}
+}
+
+// Without ExitWithProgram the server keeps serving after the program exits.
+func TestNoExitWithProgramKeepsServing(t *testing.T) {
+	h := startServer(t, `echo bye`, false)
+	h.dial().ok("wait", map[string]any{"exit": true, "timeout": "5s"})
+	if socketGone(h.socket, 700*time.Millisecond) {
+		t.Fatal("closed after the program exited")
+	}
+	if !strings.Contains(lines(h.dial().ok("screen", nil)), "bye") {
+		t.Fatal("screen after exit")
+	}
+}

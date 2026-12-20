@@ -385,3 +385,64 @@ func TestCtlSettleFlag(t *testing.T) {
 		}
 	}
 }
+
+func TestParseLinger(t *testing.T) {
+	cases := []struct {
+		in   string
+		exit bool
+		d    time.Duration
+		bad  bool
+	}{
+		{"30s", true, 30 * time.Second, false},
+		{"0", true, 0, false},
+		{"0s", true, 0, false},
+		{"forever", false, 0, false},
+		{"soon", false, 0, true},
+		{"-1s", false, 0, true},
+	}
+	for _, c := range cases {
+		exit, d, err := parseLinger(c.in)
+		if (err != nil) != c.bad || (!c.bad && (exit != c.exit || d != c.d)) {
+			t.Errorf("parseLinger(%q) = %v, %s, %v", c.in, exit, d, err)
+		}
+	}
+}
+
+// By default (and with a --linger) live ends a while after its program does,
+// so a client that started it in the background isn't left waiting on it.
+func TestLiveEndsAfterLinger(t *testing.T) {
+	lr := startLive(t, []string{"--linger", "300ms"}, `echo bye`)
+	select {
+	case err := <-lr.done:
+		if err != nil {
+			t.Fatalf("live returned %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("live still running after its program exited and the linger ended")
+	}
+	if !strings.Contains(lr.out.String(), "exit: 0") {
+		t.Errorf("output:\n%s", lr.out.String())
+	}
+}
+
+func TestLiveLingerForeverKeepsServing(t *testing.T) {
+	lr := startLive(t, []string{"--linger", "forever"}, `echo bye`)
+	mustCtl(t, lr, "wait", "--exit", "--timeout", "5s")
+	time.Sleep(500 * time.Millisecond)
+	if out := mustCtl(t, lr, "screen"); !strings.Contains(out, "bye") {
+		t.Fatalf("screen after exit:\n%s", out)
+	}
+	mustCtl(t, lr, "stop")
+	select {
+	case <-lr.done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("live still running after stop")
+	}
+}
+
+func TestLiveRejectsBadLinger(t *testing.T) {
+	err := run([]string{"live", "--linger", "soon", "--", "/bin/true"}, &bytes.Buffer{}, &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "linger") {
+		t.Errorf("err = %v", err)
+	}
+}

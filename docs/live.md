@@ -10,7 +10,7 @@ more expressive (`export tape` is where the two meet).
 ```
 ntrecord live [--socket PATH] [--info PATH] [--dir DIR] [--cols N] [--rows N]
               [--theme NAME] [--font-size N] [--keyframe-every D] [--interactive]
-              [--exit-with-program] -- <program> [args...]
+              [--linger D | --exit-with-program] -- <program> [args...]
 ```
 
 - A server removes its socket when it stops, only if the file is still its own:
@@ -20,8 +20,14 @@ ntrecord live [--socket PATH] [--info PATH] [--dir DIR] [--cols N] [--rows N]
   in a directory that isn't yours, or that others can write to, is refused. A
   leftover socket with no listener is replaced; one with a listener is refused.
 - `--info` gets `{"socket","pid","dir","session"}` once the server is ready.
-- `live` serves until a client sends `stop`, it gets SIGINT/SIGTERM, or (with
-  `--exit-with-program`, implied by `--interactive`) the program exits.
+- `live` serves until a client sends `stop`, it gets SIGINT/SIGTERM, or the
+  program has exited and `--linger` (default 30s) has passed: during the linger
+  clients can still read the last screen and the exit, and a `wait --exit`
+  already waiting gets its answer. `--linger forever` serves until a `stop`;
+  `--exit-with-program` (`--linger 0`, implied by `--interactive`) stops as soon
+  as the program exits. Lingering keeps a session started in the background
+  (by an agent harness that waits for its background tasks, say) from running
+  on after its program is gone.
   Requests in flight when it stops still get their responses. On SIGINT/SIGTERM
   it ends the program first, so `events` streams deliver the exit; a `stop`
   whose client hangs up before the answer still stops the server. It prints `socket:`, `dir:` and,
@@ -142,7 +148,7 @@ subscribing after the program has exited gets the exit at once.
 | `scrollback` | `from` (0 is the oldest row kept; omitted: the rows nearest the screen), `count` (default 100, at most 10000), `cells` | `total`, `from`, `lines`, `runs` (with `cells`); history of the main screen (the alternate screen keeps none), not part of revisions |
 | `events` | `since`, `frames`, `cells` | the connection becomes a stream of `{"event":"rev"\|"gap"\|"exit","rev","t","exit","from","to"}` lines; with `frames`, rev events add `lines`, `cursor`, `title`, `alt_screen`, `cols`, `rows` (and `runs` with `cells`) |
 | `export` | `format` (`tape`), `path`; refused for `--interactive` sessions (the person's input is only in the cast) | `path` |
-| `stop` | `signal` (`HUP` default, `INT`, `TERM`, `KILL`): sent to the program and its session, which get 2s to exit before the hangup | `exit` |
+| `stop` | `signal` (`HUP` default, `INT`, `TERM`, `KILL`): sent to the program and its session, which get 2s to exit before the hangup | `exit`; `stopped` and `signal` when the program was still running and stop ended it (its exit then comes from that signal and is not an error); `error` only for a failure to finish the recording, or the program's own failure when it had exited before stop |
 
 Input ops (`key`, `type`, `paste`, `mouse`, `resize`) return `read_only` in
 an `--interactive` session. They answer after waiting for the screen to
