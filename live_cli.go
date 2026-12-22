@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -162,6 +163,9 @@ func liveCommand(args []string, stdout, stderr io.Writer) error {
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
+		}
+		if name, ok := strings.CutPrefix(err.Error(), "flag provided but not defined: "); ok {
+			return fmt.Errorf("live: %s is not a flag of ntrecord live: its own flags go before --, the program's go after -- (ntrecord live [flags] -- <program> %s)", name, name)
 		}
 		return err
 	}

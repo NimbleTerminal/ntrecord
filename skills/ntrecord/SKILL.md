@@ -153,6 +153,14 @@ ntrecord ctl --info /tmp/s.json export tape replay.tape
 ntrecord ctl --info /tmp/s.json stop
 ```
 
+- The program's own flags go after `--` (`-- ./my-tui -tty`); a flag before it
+  is ntrecord's.
+- `key` takes key names (`Down`, `Enter`, `Ctrl+C`, `Alt+x`) or any single
+  character (`key '<' '>'`); `type` sends text.
+- `stop` ends the program if it is still running: `{"exit":…,"stopped":true,
+  "signal":"HUP"}` is a normal stop, whatever the exit code. After the program
+  has exited (say it quit on `q`), `stop` reports its own exit. Without a stop,
+  `live` ends 30s after the program exits (`--linger`).
 - Wait before reading: `wait --text RE` (screen, `--line`, or `--region R,C,ROWS,COLS`),
   `wait --stable D` (no visible change for D, even if the app keeps redrawing the
   same frame), `wait --exit`. Default timeout 30s.
