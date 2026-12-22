@@ -141,7 +141,7 @@ is recorded in the session directory: `session.cast` (output, input and
 markers), `control.jsonl` (every request) and `keyframes/`.
 
 ```sh
-ntrecord live --info /tmp/s.json --dir ./session --cols 120 --rows 36 -- ./my-tui &
+ntrecord live --detach --info /tmp/s.json --dir ./session --cols 120 --rows 36 -- ./my-tui
 ntrecord ctl --info /tmp/s.json wait --text 'Ready' --timeout 10s
 ntrecord ctl --info /tmp/s.json screen              # the screen as text
 ntrecord ctl --info /tmp/s.json key Down Down Enter
@@ -153,6 +153,10 @@ ntrecord ctl --info /tmp/s.json export tape replay.tape
 ntrecord ctl --info /tmp/s.json stop
 ```
 
+- `--detach` starts the session in the background and returns once `ctl` can
+  drive it, printing `{"socket","pid","dir","session","log"}`; the program's
+  output and live's own notes go to `log`. Without it, run `live … &` and let
+  `ctl --info` wait for the info file.
 - The program's own flags go after `--` (`-- ./my-tui -tty`); a flag before it
   is ntrecord's.
 - `key` takes key names (`Down`, `Enter`, `Ctrl+C`, `Alt+x`) or any single

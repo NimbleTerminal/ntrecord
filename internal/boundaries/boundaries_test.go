@@ -33,8 +33,10 @@ var rules = map[string]rule{
 	// The live control plane: socket server, protocol, waits, keyframes, tape export.
 	"internal/live": {internal: []string{"live", "internal/record", "render", "asciicast", "internal/tape"}, external: []string{"golang.org/x/sys/unix"}},
 	// The public client is plain Go: no cgo, no renderer, nothing internal.
-	"live":              {},
-	".":                 {internal: []string{"internal/doctor", "internal/encode", "internal/live", "live", "internal/player", "internal/record", "internal/tape", "skills"}, external: []string{"golang.org/x/term"}},
+	"live": {},
+	// The CLI. It starts one program, itself: live --detach runs live again in
+	// the background.
+	".":                 {internal: []string{"internal/doctor", "internal/encode", "internal/live", "live", "internal/player", "internal/record", "internal/tape", "skills"}, external: []string{"golang.org/x/term"}, exec: true},
 	"internal/doctor":   {internal: []string{"internal/encode", "render", "internal/tape", "internal/terminfo"}, external: []string{"github.com/creack/pty"}, exec: true},
 	"internal/encode":   {internal: []string{"gifencode"}, exec: true},
 	"gifencode":         {},

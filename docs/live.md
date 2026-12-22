@@ -10,8 +10,15 @@ more expressive (`export tape` is where the two meet).
 ```
 ntrecord live [--socket PATH] [--info PATH] [--dir DIR] [--cols N] [--rows N]
               [--theme NAME] [--font-size N] [--keyframe-every D] [--interactive]
-              [--linger D | --exit-with-program] -- <program> [args...]
+              [--linger D | --exit-with-program] [--detach] -- <program> [args...]
 ```
+
+- `--detach` runs the same `live` (without `--detach`) in its own session in
+  the background, with its output in a private `live.log`, and returns once the
+  server is ready, printing `{"socket","pid","dir","session","log"}` as one JSON
+  line; it fails with the log if the session ends first. It refuses
+  `--interactive`. The caller's shell is not held open: there is nothing to
+  wait for after it returns.
 
 - A server removes its socket when it stops, only if the file is still its own:
   a new `live` may already be listening at the same path.
