@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -47,7 +48,10 @@ Flags:
   --linger D           after the program exits, keep answering (its last screen,
                        its exit) for D, then stop (default 30s); "forever" keeps
                        serving until a stop
-  --exit-with-program  stop serving as soon as the program exits (--linger 0)`
+  --exit-with-program  stop serving as soon as the program exits (--linger 0)
+  --detach             run the session in the background and return once it
+                       can be driven, printing {"socket","pid","dir","session",
+                       "log"} as one JSON line (its output goes to log)`
 
 type sessionFile struct {
 	Session string     `json:"session"`
@@ -160,6 +164,7 @@ func liveCommand(args []string, stdout, stderr io.Writer) error {
 	interactive := fs.Bool("interactive", false, "")
 	exitWithProgram := fs.Bool("exit-with-program", false, "")
 	lingerFlag := fs.String("linger", "30s", "")
+	detach := fs.Bool("detach", false, "")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -181,6 +186,12 @@ func liveCommand(args []string, stdout, stderr io.Writer) error {
 	command := fs.Args()
 	if len(command) == 0 {
 		return errors.New("live: give a program to run after -- (see ntrecord live --help)")
+	}
+	if *detach {
+		if *interactive {
+			return errors.New("live: --detach and --interactive don't go together: a detached session has no terminal to attach")
+		}
+		return detachLive(args[:len(args)-len(command)], command, *infoFlag, stdout)
 	}
 	var b [4]byte
 	rand.Read(b[:])
@@ -297,4 +308,80 @@ func parseLinger(v string) (exitWithProgram bool, linger time.Duration, err erro
 		return false, 0, fmt.Errorf("live: --linger takes a duration like 30s, 0 or forever, not %q", v)
 	}
 	return true, d, nil
+}
+
+// selfExecutable is the ntrecord binary a detached session runs (a test
+// points it at a built binary: there, os.Executable is the test).
+var selfExecutable = os.Executable
+
+// detachReady is how long --detach waits for the session to be drivable.
+const detachReady = 15 * time.Second
+
+// detachLive runs `ntrecord live` again, without --detach, in its own session
+// in the background, waits until it has written its info file, and prints
+// that info (and where its output goes) as one JSON line. flagArgs are live's
+// own arguments as given (they may end with the -- terminator).
+func detachLive(flagArgs, command []string, info string, stdout io.Writer) error {
+	exe, err := selfExecutable()
+	if err != nil {
+		return fmt.Errorf("live --detach: %w", err)
+	}
+	tmp, err := os.MkdirTemp("", "ntrecord-detach-")
+	if err != nil {
+		return err
+	}
+	childArgs := []string{"live"}
+	for _, a := range flagArgs {
+		switch {
+		case a == "--":
+		case a == "-detach" || a == "--detach" || strings.HasPrefix(a, "-detach=") || strings.HasPrefix(a, "--detach="):
+		default:
+			childArgs = append(childArgs, a)
+		}
+	}
+	if info == "" {
+		info = filepath.Join(tmp, "info.json")
+		childArgs = append(childArgs, "--info", info)
+	}
+	childArgs = append(append(childArgs, "--"), command...)
+	logPath := filepath.Join(tmp, "live.log")
+	logf, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command(exe, childArgs...)
+	cmd.Stdout, cmd.Stderr = logf, logf
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	err = cmd.Start()
+	logf.Close()
+	if err != nil {
+		return fmt.Errorf("live --detach: %w", err)
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	deadline := time.After(detachReady)
+	for {
+		// The info file names this child's pid: an older session's file at
+		// the same path is not mistaken for this one.
+		var got wire.Info
+		if data, err := os.ReadFile(info); err == nil && json.Unmarshal(data, &got) == nil && got.PID == cmd.Process.Pid {
+			out, err := json.Marshal(struct {
+				wire.Info
+				Log string `json:"log"`
+			}{got, logPath})
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(stdout, string(out))
+			return cmd.Process.Release()
+		}
+		select {
+		case werr := <-exited:
+			log, _ := os.ReadFile(logPath)
+			return fmt.Errorf("live --detach: the session ended before it was ready (%v): %s", werr, strings.TrimSpace(string(log)))
+		case <-deadline:
+			return fmt.Errorf("live --detach: the session was not ready after %v; its output is in %s", detachReady, logPath)
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
 }
