@@ -285,13 +285,21 @@ func liveCommand(args []string, stdout, stderr io.Writer) error {
 	sf.End, sf.Exit = &end, &code
 	writeJSONAtomic(filepath.Join(dir, "session.json"), sf)
 	if *infoFlag != "" {
-		os.Remove(*infoFlag)
+		removeInfo(*infoFlag, id)
 	}
 	// The exit status is the session's record, not this command's failure: a
 	// stopped session ends its program with a hangup.
 	fmt.Fprintf(notes, "exit: %d\n", code)
 	_ = stopErr
 	return serveErr
+}
+
+// removeInfo removes the info file at path if it is still this session's: a
+// newer session may have been started with the same --info.
+func removeInfo(path, session string) {
+	if info, err := wire.ReadInfo(path); err == nil && info.Session == session {
+		os.Remove(path)
+	}
 }
 
 // parseLinger reads --linger: a duration (0 stops as soon as the program

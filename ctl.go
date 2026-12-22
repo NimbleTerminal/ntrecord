@@ -8,15 +8,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"nimbleterminal.dev/ntrecord/live"
 )
-
-// settleOps take --settle D: the longest to wait for the screen to settle.
-var settleOps = map[string]bool{"key": true, "type": true, "paste": true, "mouse": true, "resize": true}
 
 const ctlUsage = `Usage: ntrecord ctl [--socket PATH | --info PATH] [--json] <op> [args]
 
@@ -35,6 +33,7 @@ wait timed out.
   type TEXT [--interval D]
   paste TEXT
   mouse ACTION ROW COL [--button N] [--delta N]   click, down, up, move, scroll
+  (text that starts with dashes goes after --: type -- '--help')
   (key, type, paste, mouse and resize take --settle D: the longest to wait
   for the screen to settle before answering; 0s answers at once)
   wait --text REGEXP [--line] [--region R,C,ROWS,COLS] [--timeout D]
@@ -62,30 +61,84 @@ func usageErr(format string, a ...any) error {
 	return &codedError{code: 2, err: fmt.Errorf("ctl: "+format+" (see ntrecord ctl --help)", a...)}
 }
 
+// opSpec is what an op takes on ctl's command line. Anything else is refused:
+// a misspelled flag that is ignored looks like one that had no effect.
+type opSpec struct {
+	flags string // with a value
+	bools string
+	args  int // the most positional arguments; -1 is any number
+}
+
+var opSpecs = map[string]opSpec{
+	"hello":      {},
+	"screen":     {flags: "rev region", bools: "cells line"},
+	"diff":       {args: 1},
+	"shot":       {args: 1},
+	"images":     {},
+	"status":     {},
+	"key":        {flags: "repeat interval settle", args: -1},
+	"type":       {flags: "interval settle", args: -1},
+	"paste":      {flags: "settle", args: -1},
+	"mouse":      {flags: "button delta settle", args: 3},
+	"wait":       {flags: "text region stable status timeout", bools: "line exit"},
+	"keyframe":   {},
+	"mark":       {args: -1},
+	"resize":     {flags: "settle", args: 2},
+	"scrollback": {flags: "from count", bools: "cells"},
+	"events":     {flags: "since", bools: "frames cells"},
+	"export":     {args: 2},
+	"stop":       {flags: "signal"},
+}
+
 // splitArgs separates --flags (with values, unless boolean) from positionals,
-// in any order.
-func splitArgs(args []string, bools map[string]bool) (map[string]string, []string, error) {
+// in any order. After "--" everything is positional, so text may start with
+// dashes.
+func splitArgs(op string, args []string) (map[string]string, []string, error) {
+	spec, ok := opSpecs[op]
+	if !ok {
+		return nil, nil, usageErr("unknown op %q", op)
+	}
+	values, bools := strings.Fields(spec.flags), strings.Fields(spec.bools)
 	flags := map[string]string{}
 	var pos []string
 	for i := 0; i < len(args); i++ {
 		a := args[i]
-		if !strings.HasPrefix(a, "--") || a == "--" {
+		if a == "--" {
+			pos = append(pos, args[i+1:]...)
+			break
+		}
+		if !strings.HasPrefix(a, "--") {
 			pos = append(pos, a)
 			continue
 		}
 		name, val, hasVal := strings.Cut(strings.TrimPrefix(a, "--"), "=")
-		if bools[name] {
-			flags[name] = "true"
-			continue
-		}
-		if !hasVal {
-			if i+1 >= len(args) {
-				return nil, nil, usageErr("--%s needs a value", name)
+		switch {
+		case slices.Contains(bools, name):
+			if hasVal && val != "true" && val != "false" {
+				return nil, nil, usageErr("--%s takes no value", name)
 			}
-			i++
-			val = args[i]
+			if !hasVal {
+				val = "true"
+			}
+		case slices.Contains(values, name):
+			if !hasVal {
+				if i+1 >= len(args) {
+					return nil, nil, usageErr("--%s needs a value", name)
+				}
+				i++
+				val = args[i]
+			}
+		case name == "json" || name == "socket" || name == "info":
+			return nil, nil, usageErr("--%s goes before the op: ntrecord ctl --%s … %s", name, name, op)
+		case op == "type" || op == "paste" || op == "mark":
+			return nil, nil, usageErr("%s has no flag --%s; text that starts with dashes goes after --: %s -- '%s'", op, name, op, a)
+		default:
+			return nil, nil, usageErr("%s has no flag --%s", op, name)
 		}
 		flags[name] = val
+	}
+	if spec.args >= 0 && len(pos) > spec.args {
+		return nil, nil, usageErr("%s: unexpected argument %q", op, pos[spec.args])
 	}
 	return flags, pos, nil
 }
@@ -108,8 +161,7 @@ func parseRegion(s string) (*live.Region, error) {
 
 // buildRequest turns `op args...` into a request object.
 func buildRequest(op string, args []string) (map[string]any, error) {
-	bools := map[string]bool{"cells": true, "line": true, "exit": true, "frames": true}
-	flags, pos, err := splitArgs(args, bools)
+	flags, pos, err := splitArgs(op, args)
 	if err != nil {
 		return nil, err
 	}
@@ -300,7 +352,7 @@ func buildRequest(op string, args []string) (map[string]any, error) {
 	default:
 		return nil, usageErr("unknown op %q", op)
 	}
-	if v, ok := flags["settle"]; ok && settleOps[op] {
+	if v, ok := flags["settle"]; ok {
 		m["settle"] = v
 	}
 	return m, nil
@@ -308,6 +360,37 @@ func buildRequest(op string, args []string) (map[string]any, error) {
 
 // infoWait is how long ctl --info waits for a session that is starting.
 const infoWait = 10 * time.Second
+
+// ctlAnswer is how long ctl waits for an answer, on top of the time the
+// request itself takes. A socket that takes connections but never answers is
+// not an ntrecord session's, or its server is stuck. (tests shorten it)
+var ctlAnswer = 30 * time.Second
+
+// requestTime is how long a request may take by its own arguments: a wait's
+// timeout, or input spread out by an interval.
+func requestTime(req map[string]any) time.Duration {
+	dur := func(name string) time.Duration {
+		v, _ := req[name].(string)
+		d, _ := time.ParseDuration(v) // the server refuses a bad one
+		return max(d, 0)
+	}
+	n := 0
+	switch req["op"] {
+	case "wait":
+		if d := dur("timeout"); d > 0 {
+			return d
+		}
+		return 30 * time.Second // the server's default
+	case "type":
+		text, _ := req["text"].(string)
+		n = len(text)
+	case "key":
+		keys, _ := req["keys"].([]string)
+		repeat, _ := req["repeat"].(int)
+		n = len(keys) * max(repeat, 1)
+	}
+	return time.Duration(n)*dur("interval") + dur("settle")
+}
 
 func ctlCommand(args []string, stdout, stderr io.Writer) error {
 	socket := os.Getenv("NTRECORD_LIVE_SOCKET")
@@ -385,7 +468,16 @@ func ctlCommand(args []string, stdout, stderr io.Writer) error {
 		}
 	}
 	var result json.RawMessage
-	err = c.Call(ctx, op, req, &result)
+	limit := ctlAnswer + requestTime(req)
+	cctx, cancel := context.WithTimeout(ctx, limit)
+	err = c.Call(cctx, op, req, &result)
+	cancel()
+	if errors.Is(err, context.DeadlineExceeded) {
+		if socket == "" || info != "" {
+			socket = info
+		}
+		return fmt.Errorf("ctl: %s: no answer from %s after %v: is it an ntrecord live session?", op, socket, limit)
+	}
 	if asJSON {
 		// One request on a fresh connection: its id is 1.
 		resp := map[string]any{"id": 1, "ok": err == nil}
