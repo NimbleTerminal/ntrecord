@@ -105,13 +105,13 @@ func (sv *Server) do(ctx context.Context, req Request) (any, *Error) {
 		if e := bind(req, &a); e != nil {
 			return nil, e
 		}
-		return sv.key(a)
+		return sv.key(ctx, a)
 	case "type":
 		var a TypeArgs
 		if e := bind(req, &a); e != nil {
 			return nil, e
 		}
-		return sv.typeText(a)
+		return sv.typeText(ctx, a)
 	case "paste":
 		var a PasteArgs
 		if e := bind(req, &a); e != nil {
@@ -347,7 +347,25 @@ func (sv *Server) input(settle *Duration, fn func(r *render.Renderer) ([]byte, e
 	return RevResult{Rev: sv.s.Rev()}, nil
 }
 
-func (sv *Server) key(a KeyArgs) (any, *Error) {
+// pause waits d between two pieces of a request's input. It fails once the
+// client has left (or the server is closing), so what is left of the input
+// is not sent into the next client's.
+func pause(ctx context.Context, d time.Duration) *Error {
+	if d > 0 {
+		t := time.NewTimer(d)
+		defer t.Stop()
+		select {
+		case <-ctx.Done():
+		case <-t.C:
+		}
+	}
+	if ctx.Err() != nil {
+		return Errorf(CodeInternal, "the client went away or the session is ending; the rest of the input was not sent")
+	}
+	return nil
+}
+
+func (sv *Server) key(ctx context.Context, a KeyArgs) (any, *Error) {
 	if len(a.Keys) == 0 {
 		return nil, Errorf(CodeBadRequest, "key: keys is empty")
 	}
@@ -383,8 +401,8 @@ func (sv *Server) key(a KeyArgs) (any, *Error) {
 				}
 				return nil, Errorf(CodeInternal, "%v", err)
 			}
-			if a.Interval > 0 {
-				time.Sleep(time.Duration(a.Interval))
+			if e := pause(ctx, time.Duration(a.Interval)); e != nil {
+				return nil, e
 			}
 		}
 	}
@@ -392,7 +410,7 @@ func (sv *Server) key(a KeyArgs) (any, *Error) {
 	return RevResult{Rev: sv.s.Rev()}, nil
 }
 
-func (sv *Server) typeText(a TypeArgs) (any, *Error) {
+func (sv *Server) typeText(ctx context.Context, a TypeArgs) (any, *Error) {
 	if a.Interval <= 0 {
 		return sv.input(a.Settle, func(r *render.Renderer) ([]byte, error) {
 			var out []byte
@@ -413,7 +431,9 @@ func (sv *Server) typeText(a TypeArgs) (any, *Error) {
 			}
 			return nil, Errorf(CodeBadRequest, "%v", err)
 		}
-		time.Sleep(time.Duration(a.Interval))
+		if e := pause(ctx, time.Duration(a.Interval)); e != nil {
+			return nil, e
+		}
 	}
 	sv.settle(sv.settleLimit(a.Settle))
 	return RevResult{Rev: sv.s.Rev()}, nil

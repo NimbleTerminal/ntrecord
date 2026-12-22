@@ -100,6 +100,8 @@ type Session struct {
 	start      time.Time
 	output     io.Writer
 	writes     chan []byte
+	mirror     chan []byte   // output for the person's terminal; nil without one
+	mirrorDone chan struct{} // everything sent to mirror has been written
 
 	subMu   sync.Mutex
 	subs    map[int]chan SessionEvent
@@ -109,6 +111,7 @@ type Session struct {
 	cancel   context.CancelFunc
 	done     chan struct{} // the program exited and its output was drained
 	loopDone chan struct{}
+	ptyHeld  bool // the program left a job that keeps the PTY open; read after done
 	stopOnce sync.Once
 	stopErr  error
 	// Set by Stop: whether the program was still running (Stop ended it),
@@ -163,6 +166,13 @@ func StartSession(parent context.Context, o SessionOptions) (*Session, error) {
 		r: r, cast: cast, prog: prog, cleanupEnv: cleanupEnv, castFile: f, start: time.Now(),
 		output: o.Output, writes: make(chan []byte, 256), subs: map[int]chan SessionEvent{},
 		ctx: ctx, cancel: cancel, done: make(chan struct{}), loopDone: make(chan struct{}),
+		mirrorDone: make(chan struct{}),
+	}
+	if o.Output != nil {
+		s.mirror = make(chan []byte, 64)
+		go s.forwardOutput()
+	} else {
+		close(s.mirrorDone)
 	}
 	st, err := r.VisibleState()
 	if err != nil {
@@ -339,6 +349,70 @@ func (s *Session) forward(in io.Reader) {
 	}
 }
 
+// forwardOutput writes to the person's terminal, apart from the loop and
+// without the session's lock: a terminal paused with Ctrl-S must not stop
+// clients from reading the screen, or Stop. The queue is bounded, so a slow
+// terminal still slows the program down.
+func (s *Session) forwardOutput() {
+	defer close(s.mirrorDone)
+	for b := range s.mirror {
+		_, _ = s.output.Write(b)
+	}
+}
+
+// After the program has exited, output still in the PTY is processed until
+// none arrives for exitQuiet, or for exitDrain at most.
+const (
+	exitQuiet = 100 * time.Millisecond
+	exitDrain = time.Second
+)
+
+// eachBatch calls process with the output from chunks, in batches, until
+// chunks closes or the program exits and its last output is in. The PTY alone
+// does not tell: on Linux a background job the program left keeps it open.
+// It reports whether chunks closed.
+func eachBatch(chunks <-chan []byte, exit <-chan struct{}, process func([][]byte)) (closed bool) {
+	var quiet *time.Timer
+	var quietC, drained <-chan time.Time
+	for {
+		var first []byte
+		var ok bool
+		select {
+		case first, ok = <-chunks:
+			if !ok {
+				return true
+			}
+		case <-exit:
+			exit = nil
+			quiet = time.NewTimer(exitQuiet)
+			defer quiet.Stop()
+			quietC, drained = quiet.C, time.After(exitDrain)
+			continue
+		case <-quietC:
+			return false
+		case <-drained:
+			return false
+		}
+		batch := [][]byte{first}
+	more:
+		for len(batch) < 64 {
+			select {
+			case c, ok := <-chunks:
+				if !ok {
+					break more
+				}
+				batch = append(batch, c)
+			default:
+				break more
+			}
+		}
+		process(batch)
+		if quiet != nil {
+			quiet.Reset(exitQuiet)
+		}
+	}
+}
+
 // loop reads the PTY. Output that is already waiting is processed as one
 // batch, and the visible state is hashed once per batch, so a program writing
 // as fast as it can does not make the loop fall behind.
@@ -362,22 +436,16 @@ func (s *Session) loop() {
 			}
 		}
 	}()
-	for first := range chunks {
-		batch := [][]byte{first}
-	drain:
-		for len(batch) < 64 {
-			select {
-			case c, ok := <-chunks:
-				if !ok {
-					break drain
-				}
-				batch = append(batch, c)
-			default:
-				break drain
-			}
-		}
-		s.process(batch)
+	s.ptyHeld = !eachBatch(chunks, s.prog.exit, s.process)
+	if s.mirror != nil {
+		close(s.mirror)
 	}
+	// What a background job writes from here on is read, so that it does not
+	// block, and dropped: the session's screen is as the program left it.
+	go func() {
+		for range chunks {
+		}
+	}()
 	<-s.prog.exit
 	// A program that has exited is no longer working or blocked.
 	s.mu.Lock()
@@ -421,20 +489,26 @@ func (s *Session) process(batch [][]byte) {
 		s.mu.Unlock()
 		return
 	}
-	var replies []byte
+	var replies, mirrored []byte
 	for _, b := range batch {
 		if err := s.r.Write(b); err != nil {
 			continue
 		}
 		replies = append(replies, s.r.TakeReplies()...)
 		_ = s.cast.Output(s.Elapsed(), b)
-		if s.output != nil {
-			_, _ = s.output.Write(b)
+		if s.mirror != nil {
+			mirrored = append(mirrored, b...)
 		}
 	}
 	changed := s.captureLocked()
 	rev := s.rev
 	s.mu.Unlock()
+	if len(mirrored) > 0 {
+		select {
+		case s.mirror <- mirrored:
+		case <-s.ctx.Done():
+		}
+	}
 	if len(replies) > 0 {
 		select {
 		case s.writes <- replies:
@@ -488,6 +562,9 @@ func (s *Session) Stop(sig syscall.Signal) error {
 	s.stopOnce.Do(func() {
 		select {
 		case <-s.done:
+			if s.ptyHeld {
+				s.prog.hangup() // closing the terminal ends the jobs left on it
+			}
 		default:
 			s.endedByStop = true
 			if sig != 0 {
@@ -508,6 +585,10 @@ func (s *Session) Stop(sig syscall.Signal) error {
 		case <-time.After(2 * time.Second):
 		}
 		s.cancel()
+		select { // the person's terminal gets the last output, unless it is stalled
+		case <-s.mirrorDone:
+		case <-time.After(time.Second):
+		}
 		s.closeSubscribers()
 		s.mu.Lock()
 		castErr := s.cast.End(s.Elapsed())

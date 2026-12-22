@@ -178,6 +178,10 @@ func (sv *Server) Close() error {
 // hanging the program up, say) finish and answer.
 const closeGrace = 5 * time.Second
 
+// peerPoll is how often a client that has shut its sending side is checked
+// for having left.
+const peerPoll = 50 * time.Millisecond
+
 func (sv *Server) requestStop() { sv.stopOnce.Do(func() { close(sv.stop) }) }
 
 func (sv *Server) handle(conn net.Conn, id int) {
@@ -193,7 +197,6 @@ func (sv *Server) handle(conn net.Conn, id int) {
 	gone := make(chan struct{}) // closed when the client goes away
 	lines := make(chan []byte, 16)
 	go func() {
-		defer close(lines)
 		defer close(gone)
 		defer cancel() // abandon what the client was waiting for
 		sc := bufio.NewScanner(conn)
@@ -203,6 +206,21 @@ func (sv *Server) handle(conn net.Conn, id int) {
 			case lines <- append([]byte(nil), sc.Bytes()...):
 			case <-ctx.Done():
 				return
+			}
+		}
+		close(lines)
+		if sc.Err() != nil {
+			return
+		}
+		// The end of input is not the client leaving: a one-shot client
+		// (printf … | nc -U) shuts its sending side and reads the answers.
+		tick := time.NewTicker(peerPoll)
+		defer tick.Stop()
+		for !peerGone(conn) {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
 			}
 		}
 	}()

@@ -26,7 +26,8 @@ ntrecord live [--socket PATH] [--info PATH] [--dir DIR] [--cols N] [--rows N]
   temp directory) unless `--socket` names one. The socket is mode 0600; a socket
   in a directory that isn't yours, or that others can write to, is refused. A
   leftover socket with no listener is replaced; one with a listener is refused.
-- `--info` gets `{"socket","pid","dir","session"}` once the server is ready.
+- `--info` gets `{"socket","pid","dir","session"}` once the server is ready. The
+  session removes the file when it ends, unless a newer one has replaced it.
 - `live` serves until a client sends `stop`, it gets SIGINT/SIGTERM, or the
   program has exited and `--linger` (default 30s) has passed: during the linger
   clients can still read the last screen and the exit, and a `wait --exit`
@@ -35,6 +36,8 @@ ntrecord live [--socket PATH] [--info PATH] [--dir DIR] [--cols N] [--rows N]
   as the program exits. Lingering keeps a session started in the background
   (by an agent harness that waits for its background tasks, say) from running
   on after its program is gone.
+  A program has exited when its own process ends, even if a background job it
+  left still holds the terminal; what such a job writes afterwards is dropped.
   Requests in flight when it stops still get their responses. On SIGINT/SIGTERM
   it ends the program first, so `events` streams deliver the exit; a `stop`
   whose client hangs up before the answer still stops the server. It prints `socket:`, `dir:` and,
@@ -68,7 +71,9 @@ for { e, err := ev.Next(); if err == io.EOF { break }; ... }
 Every op has a method taking its arguments struct; `Call` sends any op. A
 refused request is a `*live.Error` with a stable `Code`. A client is safe for
 concurrent use (calls take turns). A call whose context ends abandons the
-request and closes the connection; the next call reconnects. Relative paths
+request and closes the connection; the next call reconnects. A call still
+waiting for its turn just returns. `Close` interrupts a call in flight, which
+returns `ErrClosed`. Relative paths
 for `Shot` and `Export` are made absolute in the client's working directory.
 
 ## Wire format
@@ -78,7 +83,10 @@ number or a string, echoed exactly in the response), and the op's arguments as
 other top-level fields; unknown fields are an error. A response is
 `{"id","ok","result"}` or `{"id","ok":false,"error":{"code","message"}}`.
 Each connection handles one request at a time, in order; several connections
-may be open, and their requests interleave. Durations are Go strings: `"300ms"`.
+may be open, and their requests interleave. A client may shut its sending side
+after its last request and still read the answers (`printf '{"op":"hello"}\n' |
+nc -U SOCKET`). Closing the connection abandons the request in progress: a wait
+ends, and input spread out by an `interval` stops where it is. Durations are Go strings: `"300ms"`.
 
 Protocol name: `ntrecord.live/v1`.
 
@@ -144,7 +152,7 @@ subscribing after the program has exited gets the exit at once.
 | `shot` | `path` | `path` of a PNG of the current frame, Kitty images included (default: `<dir>/shots/`) |
 | `images` | | `images`: Kitty placements (`id`, `row`, `col`, `rows`, `cols`, `pixel_width`, `pixel_height`, `hash`, and `virtual` for Unicode-placeholder images, bounded by the cells showing them); `[]` when there are none |
 | `status` | | `statuses`: OSC 7501 program statuses (working and blocked ones are cleared when the program exits) |
-| `key` | `keys` (names or chords: `Down`, `Ctrl+C`, `Shift+Tab`, `F5`), `repeat`, `interval`; every name is checked first, so `unknown_key` means nothing was sent | `rev` |
+| `key` | `keys` (names, chords or single characters: `Down`, `Ctrl+C`, `Shift+Tab`, `F5`, `+`, `Ctrl++`), `repeat`, `interval`; every name is checked first, so `unknown_key` means nothing was sent | `rev` |
 | `type` | `text`, `interval` | `rev` |
 | `paste` | `text` | `rev` (bracketed paste when the program enabled it) |
 | `mouse` | `action` (`click`\|`down`\|`up`\|`move`\|`scroll`), `row`, `col`, `button`, `delta` | `rev`; `mouse_off` if the program hasn't enabled mouse reporting |
