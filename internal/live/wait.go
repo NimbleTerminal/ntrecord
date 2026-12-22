@@ -2,6 +2,7 @@ package live
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"strings"
 	"time"
@@ -29,6 +30,9 @@ func (sv *Server) lastScreen() string {
 // program status matches, or the program exits.
 func (sv *Server) wait(ctx context.Context, a WaitArgs) (any, *Error) {
 	conds := 0
+	if e := notNegative("stable", &a.Stable); e != nil {
+		return nil, e
+	}
 	for _, set := range []bool{a.Text != "", a.Stable > 0, a.Status != nil, a.Exit} {
 		if set {
 			conds++
@@ -36,6 +40,20 @@ func (sv *Server) wait(ctx context.Context, a WaitArgs) (any, *Error) {
 	}
 	if conds != 1 {
 		return nil, Errorf(CodeBadRequest, "wait: give exactly one of text, stable, status or exit")
+	}
+	if a.Text == "" && (a.Scope != "" || a.Region != nil) {
+		return nil, Errorf(CodeBadRequest, "wait: scope and region go with text")
+	}
+	if a.After != nil {
+		if a.Text == "" && a.Status == nil {
+			return nil, Errorf(CodeBadRequest, "wait: after goes with text or status")
+		}
+		if now := sv.s.Rev(); *a.After > now {
+			return nil, Errorf(CodeBadRequest, "wait: after: rev %d has not happened yet (now %d)", *a.After, now)
+		}
+	}
+	if e := notNegative("timeout", a.Timeout); e != nil {
+		return nil, e
 	}
 	var re *regexp.Regexp
 	if a.Text != "" {
@@ -49,9 +67,9 @@ func (sv *Server) wait(ctx context.Context, a WaitArgs) (any, *Error) {
 			return nil, e // a region outside the screen will never match
 		}
 	}
-	timeout := time.Duration(a.Timeout)
-	if timeout <= 0 {
-		timeout = defaultWaitTimeout
+	timeout := defaultWaitTimeout
+	if a.Timeout != nil {
+		timeout = time.Duration(*a.Timeout)
 	}
 	what := describe(a)
 	ch, unsub := sv.subscribe()
@@ -63,30 +81,41 @@ func (sv *Server) wait(ctx context.Context, a WaitArgs) (any, *Error) {
 			if e != nil {
 				return WaitResult{}, false
 			}
+			if a.After != nil {
+				top := 0
+				if a.Region != nil {
+					top = a.Region.Row
+				} else if a.Scope == "Line" {
+					top = res.Cursor.Row
+				}
+				m, ok := sv.newMatch(re, res.Lines, top, *a.After, res.Rev)
+				return WaitResult{Rev: res.Rev, Matched: m}, ok
+			}
 			if m := re.FindString(strings.Join(res.Lines, "\n")); m != "" || re.MatchString(strings.Join(res.Lines, "\n")) {
 				return WaitResult{Rev: res.Rev, Matched: m}, true
 			}
 		case a.Status != nil:
 			var matched bool
 			var rev uint64
+			var statuses []render.ProgramStatus
 			sv.s.View(func(r *render.Renderer, rv uint64) error {
-				rev = rv
-				for _, st := range r.ProgramStatuses() {
-					if (a.Status.State == "" || a.Status.State == st.State) && (a.Status.App == "" || a.Status.App == st.App) &&
-						(a.Status.ID == "" || a.Status.ID == st.ID) && (a.Status.Kind == "" || a.Status.Kind == st.Kind) {
-						matched = true
-					}
-				}
+				rev, statuses = rv, r.ProgramStatuses()
 				return nil
 			})
+			for _, st := range statuses {
+				if (a.Status.State == "" || a.Status.State == st.State) && (a.Status.App == "" || a.Status.App == st.App) &&
+					(a.Status.ID == "" || a.Status.ID == st.ID) && (a.Status.Kind == "" || a.Status.Kind == st.Kind) {
+					matched = matched || a.After == nil || sv.statusChanged(st, *a.After, rev)
+				}
+			}
 			return WaitResult{Rev: rev}, matched
 		}
 		return WaitResult{}, false
 	}
 	exited := func() (any, *Error) {
-		code := exitCode(sv.s.ExitErr())
+		code, sig := ExitStatus(sv.s.ExitErr())
 		if a.Exit {
-			return WaitResult{Rev: sv.s.Rev(), Exit: &code}, nil
+			return WaitResult{Rev: sv.s.Rev(), Exit: &code, Signal: sig}, nil
 		}
 		if res, ok := check(); ok {
 			return res, nil
@@ -150,8 +179,39 @@ func (sv *Server) wait(ctx context.Context, a WaitArgs) (any, *Error) {
 	}
 }
 
+// newMatch finds a match of re in lines, which start at row top of revision
+// rev, that touches a row whose text is from after revision after. That the
+// screen changed is not enough: old text stays on it, or scrolls, while
+// something else changes, such as an echoed key or a spinner.
+func (sv *Server) newMatch(re *regexp.Regexp, lines []string, top int, after, rev uint64) (string, bool) {
+	snap, ok := sv.s.Snapshot(rev)
+	if !ok {
+		return "", false // long past already: the current revision is looked at next
+	}
+	text := strings.Join(lines, "\n")
+	for _, m := range re.FindAllStringIndex(text, -1) {
+		first := top + strings.Count(text[:m[0]], "\n")
+		last := first + strings.Count(text[m[0]:m[1]], "\n")
+		for row := first; row <= last && row < len(snap.RowRevs); row++ {
+			if snap.RowRevs[row] > after {
+				return text[m[0]:m[1]], true
+			}
+		}
+	}
+	return "", false
+}
+
+// statusChanged reports whether st, a status at revision rev, was reported
+// or changed after revision after.
+func (sv *Server) statusChanged(st render.ProgramStatus, after, rev uint64) bool {
+	snap, ok := sv.s.Snapshot(rev)
+	return ok && snap.StatusRevs[st.ID] > after
+}
+
 func describe(a WaitArgs) string {
 	switch {
+	case a.Text != "" && a.After != nil:
+		return fmt.Sprintf("/%s/ to appear after rev %d", a.Text, *a.After)
 	case a.Text != "":
 		return "/" + a.Text + "/"
 	case a.Stable > 0:

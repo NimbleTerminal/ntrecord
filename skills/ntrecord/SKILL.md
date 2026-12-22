@@ -168,9 +168,13 @@ ntrecord ctl --info /tmp/s.json stop
   `live` ends 30s after the program exits (`--linger`).
 - Wait before reading: `wait --text RE` (screen, `--line`, or `--region R,C,ROWS,COLS`),
   `wait --stable D` (no visible change for D, even if the app keeps redrawing the
-  same frame), `wait --exit`. Default timeout 30s.
+  same frame), `wait --exit`. Default timeout 30s; `--timeout 0s` looks once.
+- `wait --text` also matches what is already on screen. After an input that
+  should bring the same text back, pass the `before` it printed:
+  `key Enter` prints `{"rev":9,"before":7}`, then `wait --text Ready --after 7`.
+  Old text that only scrolled doesn't match, and REV can be as old as you like.
 - `screen --cells` adds style runs; `diff REV` lists lines changed since a revision
-  (every visible change bumps `rev`); `screen --rev N` shows revision N as it
+  (every visible change bumps `rev`; `full` means REV is too old and all lines are listed); `screen --rev N` shows revision N as it
   was; `events --frames` streams every revision's screen. Kitty images read as
   blank cells; `images` says where they are, and `shot` shows them.
 - `scrollback --count N` reads the N lines that scrolled off above the screen.

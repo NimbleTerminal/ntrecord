@@ -293,9 +293,11 @@ func TestDiffExpiredRev(t *testing.T) {
 	if cur := c.ok("screen", nil)["rev"].(float64); cur < 260 {
 		t.Skipf("only %v revisions; expiry needs more than 256", cur)
 	}
-	r := c.call("diff", map[string]any{"since": 1})
-	if r.OK || r.Error.Code != CodeRevExpired || r.Result == nil {
-		t.Fatalf("expired rev = %+v", r)
+	if d := c.ok("diff", map[string]any{"since": 1}); d["full"] != true {
+		t.Fatalf("expired rev = %v", d)
+	}
+	if r := c.call("screen", map[string]any{"rev": 1}); r.OK || r.Error.Code != CodeRevExpired {
+		t.Fatalf("expired screen = %+v", r)
 	}
 }
 

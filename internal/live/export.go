@@ -15,11 +15,12 @@ import (
 )
 
 type exportLine struct {
-	T           float64         `json:"t"`
-	Op          string          `json:"op"`
-	Args        json.RawMessage `json:"args"`
-	OK          bool            `json:"ok"`
-	ScreenAfter []string        `json:"screen_after"`
+	T            float64         `json:"t"`
+	Op           string          `json:"op"`
+	Args         json.RawMessage `json:"args"`
+	OK           bool            `json:"ok"`
+	ScreenBefore []string        `json:"screen_before"`
+	ScreenAfter  []string        `json:"screen_after"`
 }
 
 type exportSession struct {
@@ -30,10 +31,10 @@ type exportSession struct {
 }
 
 // ExportTape writes a VHS tape that replays an agent's session from dir
-// (session.json and control.jsonl). The program starts with its screen
-// cleared; after each input the tape waits for a line that input made appear,
-// so the replay is reliable at any speed. Ops with no tape equivalent become
-// comments.
+// (session.json and control.jsonl). The program starts on a blank screen, its
+// launch command gone, so the tape's waits see only its own output; after each
+// input the tape waits for a line that input made appear, so the replay is
+// reliable at any speed. Ops with no tape equivalent become comments.
 func ExportTape(dir string, w io.Writer) error {
 	var sess exportSession
 	data, err := os.ReadFile(filepath.Join(dir, "session.json"))
@@ -55,13 +56,17 @@ func ExportTape(dir string, w io.Writer) error {
 	if sess.Theme != "" {
 		writeQuoted(&b, "Set Theme ", sess.Theme)
 	}
-	b.WriteString("Set TypingSpeed 10ms\nHide\n")
+	// The launch command can hold the very text the first wait looks for. So the
+	// shell clears it and stops at read, and only once the tape has seen the
+	// blank screen does Enter start the program. The prompt comes first: the
+	// screen of a shell that is still starting is blank too.
+	b.WriteString("Set TypingSpeed 10ms\nHide\nWait+Screen@10s /\\S/\n")
 	quoted := make([]string, len(sess.Program))
 	for i, a := range sess.Program {
 		quoted[i] = shellQuote(a)
 	}
-	writeType(&b, "clear && exec "+strings.Join(quoted, " "))
-	b.WriteString("Enter\n")
+	writeType(&b, "stty -echo; clear; read; stty echo; exec "+strings.Join(quoted, " "))
+	b.WriteString("Enter\nWait+Screen@10s /^\\s*$/\nEnter\n")
 	shown := false
 	show := func(afterWait bool) {
 		if shown {
@@ -73,7 +78,6 @@ func ExportTape(dir string, w io.Writer) error {
 		b.WriteString("Show\n")
 		shown = true
 	}
-	var prev []string
 	shots := 0
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64*1024), 8<<20)
@@ -108,20 +112,20 @@ func ExportTape(dir string, w io.Writer) error {
 			var a KeyArgs
 			json.Unmarshal(e.Args, &a)
 			writeKeys(&b, a)
-			prev = waitForNew(&b, prev, e.ScreenAfter)
+			waitForNew(&b, e)
 		case "type":
 			show(false)
 			var a TypeArgs
 			json.Unmarshal(e.Args, &a)
 			writeType(&b, a.Text)
-			prev = waitForNew(&b, prev, e.ScreenAfter)
+			waitForNew(&b, e)
 		case "paste":
 			show(false)
 			var a PasteArgs
 			json.Unmarshal(e.Args, &a)
 			b.WriteString("# pasted:\n")
 			writeType(&b, a.Text)
-			prev = waitForNew(&b, prev, e.ScreenAfter)
+			waitForNew(&b, e)
 		case "mouse":
 			var a MouseArgs
 			json.Unmarshal(e.Args, &a)
@@ -133,7 +137,6 @@ func ExportTape(dir string, w io.Writer) error {
 			var a ResizeArgs
 			json.Unmarshal(e.Args, &a)
 			fmt.Fprintf(&b, "# resize %dx%d (no tape equivalent: a tape keeps one size)\n", a.Cols, a.Rows)
-			prev = e.ScreenAfter
 		case "mark":
 			var a MarkArgs
 			json.Unmarshal(e.Args, &a)
@@ -149,11 +152,14 @@ func ExportTape(dir string, w io.Writer) error {
 	return err
 }
 
-func tapeTimeout(d Duration) string {
-	if d <= 0 {
-		return "10s"
+func tapeTimeout(d *Duration) string {
+	switch {
+	case d == nil:
+		return defaultWaitTimeout.String()
+	case *d == 0:
+		return "10s" // it was already there, but a replay may be slower
 	}
-	return time.Duration(d).String()
+	return time.Duration(*d).String()
 }
 
 // escapeSlash escapes the slashes that would end a tape regex literal,
@@ -176,25 +182,20 @@ func escapeSlash(re string) string {
 }
 
 // waitForNew waits for the first line the input made appear; with none, it
-// pauses briefly. It returns the screen to compare the next input against.
-func waitForNew(b *strings.Builder, prev, after []string) []string {
-	if after == nil {
-		b.WriteString("Sleep 300ms\n")
-		return prev
-	}
+// pauses briefly.
+func waitForNew(b *strings.Builder, e exportLine) {
 	seen := map[string]bool{}
-	for _, l := range prev {
+	for _, l := range e.ScreenBefore {
 		seen[strings.TrimSpace(l)] = true
 	}
-	for _, l := range after {
+	for _, l := range e.ScreenAfter {
 		l = strings.TrimSpace(l)
 		if l != "" && !seen[l] {
 			fmt.Fprintf(b, "Wait+Screen@10s /%s/\n", escapeSlash(regexp.QuoteMeta(l)))
-			return after
+			return
 		}
 	}
 	b.WriteString("Sleep 300ms\n")
-	return after
 }
 
 var tapeKeys = map[string]bool{"Enter": true, "Tab": true, "Space": true, "Backspace": true, "Delete": true, "Insert": true,

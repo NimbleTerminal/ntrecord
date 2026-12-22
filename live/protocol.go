@@ -113,7 +113,7 @@ type Status struct {
 	App      string `json:"app,omitempty"`
 	Title    string `json:"title,omitempty"`
 	Message  string `json:"message,omitempty"`
-	Progress int    `json:"progress,omitempty"`
+	Progress *int   `json:"progress,omitempty"` // 0 to 100; absent when the program gave none
 }
 
 type ImagesResult struct {
@@ -142,6 +142,9 @@ func (d *Duration) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// For makes the *Duration that optional limits take: Timeout: live.For(5*time.Second).
+func For(d time.Duration) *Duration { v := Duration(d); return &v }
+
 // Region is a rectangle of cells; Rows or Cols of 0 extend to the edge.
 type Region struct {
 	Row  int `json:"row"`
@@ -152,6 +155,7 @@ type Region struct {
 
 type HelloResult struct {
 	Protocol    string    `json:"protocol"`
+	Version     string    `json:"ntrecord"` // the server's version: a session can outlive an upgrade
 	Session     string    `json:"session"`
 	Program     []string  `json:"program"`
 	Cols        int       `json:"cols"`
@@ -162,7 +166,7 @@ type HelloResult struct {
 
 type ScreenArgs struct {
 	Rev    *uint64 `json:"rev,omitempty"`   // a past revision, while it is kept
-	Scope  string  `json:"scope,omitempty"` // Screen (default) or Line
+	Scope  string  `json:"scope,omitempty"` // Screen (default) or Line (the cursor's; takes no region)
 	Region *Region `json:"region,omitempty"`
 	Cells  bool    `json:"cells,omitempty"`
 }
@@ -185,6 +189,7 @@ type DiffArgs struct {
 type DiffResult struct {
 	Rev     uint64         `json:"rev"`
 	Changed map[int]string `json:"changed"`
+	Full    bool           `json:"full,omitempty"` // since is no longer kept: changed holds every row
 }
 
 type KeyArgs struct {
@@ -223,22 +228,31 @@ type StatusMatch struct {
 
 type WaitArgs struct {
 	Text    string       `json:"text,omitempty"`
-	Scope   string       `json:"scope,omitempty"`
-	Region  *Region      `json:"region,omitempty"`
+	Scope   string       `json:"scope,omitempty"`  // with text
+	Region  *Region      `json:"region,omitempty"` // with text
+	After   *uint64      `json:"after,omitempty"`  // with text or status: match only text that appeared, or a status that changed, after this revision; any past one will do
 	Stable  Duration     `json:"stable,omitempty"`
 	Status  *StatusMatch `json:"status,omitempty"`
 	Exit    bool         `json:"exit,omitempty"`
-	Timeout Duration     `json:"timeout,omitempty"`
+	Timeout *Duration    `json:"timeout,omitempty"` // omitted: 30s; "0s" looks once
 }
 
 type WaitResult struct {
 	Rev     uint64 `json:"rev"`
 	Matched string `json:"matched,omitempty"`
-	Exit    *int   `json:"exit,omitempty"`
+	Exit    *int   `json:"exit,omitempty"`   // 128+N when signal N ended the program, as shells report it
+	Signal  string `json:"signal,omitempty"` // that signal, such as KILL
 }
 
-// RevResult answers an input op: the revision once the screen settled (or
-// the settle limit passed).
+// InputResult answers an input op: the revision once the screen settled (or
+// the settle limit passed), and the one from before the input was sent, for
+// WaitArgs.After.
+type InputResult struct {
+	Rev    uint64 `json:"rev"`
+	Before uint64 `json:"before"`
+}
+
+// RevResult names the current revision.
 type RevResult struct {
 	Rev uint64 `json:"rev"`
 }
@@ -286,12 +300,15 @@ type EventsArgs struct {
 	Cells  bool    `json:"cells,omitempty"`  // and style runs (implies frames)
 }
 
-// Event is one line of an events stream.
+// Event is one line of an events stream, after the response to the request
+// (a RevResult: the revision current when the subscription began).
 type Event struct {
 	Event string  `json:"event"` // rev, gap, exit
 	Rev   uint64  `json:"rev"`   // gap: the current revision
 	T     float64 `json:"t"`
-	Exit  *int    `json:"exit,omitempty"`
+	// exit: as in WaitResult.
+	Exit   *int   `json:"exit,omitempty"`
+	Signal string `json:"signal,omitempty"`
 	// gap: revisions From..To are no longer kept and were not sent.
 	From uint64 `json:"from,omitempty"`
 	To   uint64 `json:"to,omitempty"`
@@ -319,11 +336,11 @@ type StopArgs struct {
 }
 
 type StopResult struct {
-	Exit *int `json:"exit,omitempty"`
+	Exit *int `json:"exit,omitempty"` // as in WaitResult
 	// Stopped is set when the program was still running and stop ended it,
 	// with Signal: HUP (the terminal closing) unless another was asked for.
 	// Its exit then comes from that signal and is not an error. Unset, Exit
-	// is the program's own, from before stop.
+	// and Signal are the program's own, from before stop.
 	Stopped bool   `json:"stopped,omitempty"`
 	Signal  string `json:"signal,omitempty"`
 	// Error is a failure to stop or to finish the recording, or the program's

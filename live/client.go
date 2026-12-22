@@ -215,7 +215,11 @@ func (c *Client) Call(ctx context.Context, op string, args, result any) error {
 		return fmt.Errorf("ntrecord live: %s: %w", op, err)
 	}
 	var resp response
-	if err := json.Unmarshal(raw, &resp); err != nil || resp.ID != c.next {
+	err = json.Unmarshal(raw, &resp)
+	if err == nil && resp.ID == 0 && resp.Error != nil {
+		return resp.Error // a request too broken for the server to read its id
+	}
+	if err != nil || resp.ID != c.next {
 		c.drop()
 		return fmt.Errorf("ntrecord live: %s: bad response %q", op, raw)
 	}
@@ -291,28 +295,28 @@ func (c *Client) Status(ctx context.Context) ([]Status, error) {
 
 // Key sends key presses, by name or chord ("Down", "Ctrl+C"). An unknown
 // name sends nothing.
-func (c *Client) Key(ctx context.Context, a KeyArgs) (RevResult, error) {
-	return call[RevResult](c, ctx, "key", a)
+func (c *Client) Key(ctx context.Context, a KeyArgs) (InputResult, error) {
+	return call[InputResult](c, ctx, "key", a)
 }
 
 // Type types text, as keys.
-func (c *Client) Type(ctx context.Context, a TypeArgs) (RevResult, error) {
-	return call[RevResult](c, ctx, "type", a)
+func (c *Client) Type(ctx context.Context, a TypeArgs) (InputResult, error) {
+	return call[InputResult](c, ctx, "type", a)
 }
 
 // Paste pastes text (bracketed when the program asks for it).
-func (c *Client) Paste(ctx context.Context, a PasteArgs) (RevResult, error) {
-	return call[RevResult](c, ctx, "paste", a)
+func (c *Client) Paste(ctx context.Context, a PasteArgs) (InputResult, error) {
+	return call[InputResult](c, ctx, "paste", a)
 }
 
 // Mouse sends a mouse event, if the program has turned mouse reporting on.
-func (c *Client) Mouse(ctx context.Context, a MouseArgs) (RevResult, error) {
-	return call[RevResult](c, ctx, "mouse", a)
+func (c *Client) Mouse(ctx context.Context, a MouseArgs) (InputResult, error) {
+	return call[InputResult](c, ctx, "mouse", a)
 }
 
 // Resize resizes the terminal; the program gets SIGWINCH.
-func (c *Client) Resize(ctx context.Context, a ResizeArgs) (RevResult, error) {
-	return call[RevResult](c, ctx, "resize", a)
+func (c *Client) Resize(ctx context.Context, a ResizeArgs) (InputResult, error) {
+	return call[InputResult](c, ctx, "resize", a)
 }
 
 // Wait waits for text, a quiet screen, a status or the program's exit. It
@@ -348,17 +352,17 @@ func (c *Client) Stop(ctx context.Context, a StopArgs) (StopResult, error) {
 
 // Events is a stream of session events on a connection of its own.
 type Events struct {
-	ctx   context.Context
-	conn  net.Conn
-	rd    *bufio.Reader
-	stop  func() bool
-	first *Event
+	ctx  context.Context
+	conn net.Conn
+	rd   *bufio.Reader
+	stop func() bool
 }
 
 // Events subscribes to the session's events: a rev event for every revision
 // (with the frame, if asked), gap events for revisions no longer kept, and
-// an exit event, after which Next returns io.EOF. A refused request returns
-// an *Error. Ending ctx ends the stream.
+// an exit event, after which Next returns io.EOF. It returns once the server
+// has accepted the subscription; a refused request returns an *Error. Ending
+// ctx ends the stream.
 func (c *Client) Events(ctx context.Context, a EventsArgs) (*Events, error) {
 	var d net.Dialer
 	conn, err := d.DialContext(ctx, "unix", c.socket)
@@ -383,35 +387,21 @@ func (c *Client) Events(ctx context.Context, a EventsArgs) (*Events, error) {
 		}
 		return nil, fmt.Errorf("ntrecord live: events: %w", err)
 	}
-	// The first line is an error response if the request was refused.
-	var probe struct {
-		OK    *bool  `json:"ok"`
-		Error *Error `json:"error"`
-	}
-	if json.Unmarshal(raw, &probe) == nil && probe.OK != nil && !*probe.OK {
+	var resp response
+	if err := json.Unmarshal(raw, &resp); err != nil || !resp.OK && resp.Error == nil {
 		e.Close()
-		if probe.Error == nil {
-			return nil, &Error{Code: CodeInternal, Message: "refused without a reason"}
-		}
-		return nil, probe.Error
+		return nil, fmt.Errorf("ntrecord live: events: bad response %q", raw)
 	}
-	var first Event
-	if err := json.Unmarshal(raw, &first); err != nil {
+	if !resp.OK {
 		e.Close()
-		return nil, fmt.Errorf("ntrecord live: events: bad event %q", raw)
+		return nil, resp.Error
 	}
-	e.first = &first
 	return e, nil
 }
 
 // Next returns the next event, waiting for it. After the exit event, and
 // when the server ends the stream, it returns io.EOF.
 func (e *Events) Next() (Event, error) {
-	if e.first != nil {
-		ev := *e.first
-		e.first = nil
-		return ev, nil
-	}
 	raw, err := e.rd.ReadBytes('\n')
 	if err != nil {
 		if e.ctx.Err() != nil {

@@ -42,6 +42,11 @@ type Snapshot struct {
 	Rev   uint64
 	At    time.Duration
 	State render.VisibleState
+	// RowRevs holds, for each of State.Lines, the revision that made its text.
+	// Rows that scrolled or were redrawn elsewhere keep theirs.
+	RowRevs []uint64
+	// StatusRevs holds the revision each of State.Statuses is from, by id.
+	StatusRevs map[string]uint64
 }
 
 // historySize is how many revisions' snapshots a session keeps.
@@ -92,6 +97,7 @@ type Session struct {
 	rev     uint64
 	hash    uint64
 	history []Snapshot // the last historySize revisions, oldest first
+	above   int        // rows of history above the screen at the last of them
 	cast    *asciicast.Writer
 
 	prog       *program
@@ -181,7 +187,7 @@ func StartSession(parent context.Context, o SessionOptions) (*Session, error) {
 		return nil, err
 	}
 	s.hash = st.Hash()
-	s.history = []Snapshot{{Rev: 0, State: st}}
+	s.history = []Snapshot{{Rev: 0, State: st, RowRevs: make([]uint64, len(st.Lines))}}
 	go s.writer()
 	go s.loop()
 	if o.Input != nil {
@@ -505,7 +511,16 @@ func (s *Session) captureLocked() bool {
 	}
 	s.hash = h
 	s.rev++
-	s.history = append(s.history, Snapshot{Rev: s.rev, At: s.Elapsed(), State: st})
+	last := s.history[len(s.history)-1]
+	above, err := s.r.ScrollbackLen()
+	scrolled := above - s.above
+	if err != nil || last.State.AltScreen || st.AltScreen || last.State.Cols != st.Cols {
+		scrolled = 0 // another screen, or history wrapped anew: not a count of rows that left this one
+	}
+	s.above = above
+	s.history = append(s.history, Snapshot{Rev: s.rev, At: s.Elapsed(), State: st,
+		RowRevs:    rowRevs(last.State.Lines, last.RowRevs, st.Lines, scrolled, s.rev),
+		StatusRevs: statusRevs(last.State.Statuses, last.StatusRevs, st.Statuses, s.rev)})
 	if len(s.history) > historySize {
 		s.history = slices.Delete(s.history, 0, len(s.history)-historySize)
 	}

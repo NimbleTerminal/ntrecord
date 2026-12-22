@@ -39,7 +39,7 @@ func TestStopAfterExitReportsTheProgramsExit(t *testing.T) {
 	h := startServer(t, `exit 3`, false)
 	c := dialClient(t, h)
 	ctx := context.Background()
-	if _, err := c.Wait(ctx, wire.WaitArgs{Exit: true, Timeout: wire.Duration(5 * time.Second)}); err != nil {
+	if _, err := c.Wait(ctx, wire.WaitArgs{Exit: true, Timeout: wire.For(5 * time.Second)}); err != nil {
 		t.Fatal(err)
 	}
 	res, err := c.Stop(ctx, wire.StopArgs{})

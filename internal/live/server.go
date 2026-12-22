@@ -5,11 +5,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
+	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"nimbleterminal.dev/ntrecord/internal/record"
 )
@@ -26,6 +31,7 @@ type ServerOptions struct {
 	Settle    *time.Duration
 	SessionID string
 	Program   []string
+	Version   string // ntrecord's
 }
 
 // Server serves the control protocol for one Session on a Unix socket.
@@ -205,21 +211,29 @@ func (sv *Server) handle(conn net.Conn, id int) {
 	ctx, cancel := context.WithCancel(sv.ctx)
 	defer cancel()
 	gone := make(chan struct{}) // closed when the client goes away
-	lines := make(chan []byte, 16)
+	type request struct {
+		line    []byte
+		tooLong bool
+	}
+	lines := make(chan request, 16)
 	go func() {
 		defer close(gone)
 		defer cancel() // abandon what the client was waiting for
-		sc := bufio.NewScanner(conn)
-		sc.Buffer(make([]byte, 64*1024), 4<<20)
-		for sc.Scan() {
+		rd := bufio.NewReaderSize(conn, 64*1024)
+		var err error
+		for {
+			var r request
+			if r.line, r.tooLong, err = readRequest(rd); err != nil {
+				break
+			}
 			select {
-			case lines <- append([]byte(nil), sc.Bytes()...):
+			case lines <- r:
 			case <-ctx.Done():
 				return
 			}
 		}
 		close(lines)
-		if sc.Err() != nil {
+		if err != io.EOF {
 			return
 		}
 		// The end of input is not the client leaving: a one-shot client
@@ -238,21 +252,27 @@ func (sv *Server) handle(conn net.Conn, id int) {
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
 	for {
-		var line []byte
+		var in request
 		select {
 		case l, ok := <-lines:
 			if !ok {
 				return
 			}
-			line = l
+			in = l
 		case <-sv.ctx.Done():
 			return // shutting down, and nothing is in flight here
 		}
-		req, err := DecodeRequest(line)
+		var req Request
+		var err error
+		if in.tooLong {
+			err = Errorf(CodeBadRequest, "request is longer than %d MiB", maxRequest>>20)
+		} else {
+			req, err = DecodeRequest(in.line)
+		}
 		if err != nil {
 			var e *Error
 			errors.As(err, &e)
-			enc.Encode(Response{OK: false, Error: e})
+			enc.Encode(Response{ID: req.ID, OK: false, Error: e})
 			w.Flush()
 			continue
 		}
@@ -276,7 +296,8 @@ func (sv *Server) handle(conn net.Conn, id int) {
 	}
 }
 
-// events streams session events to the client: a rev event for every
+// events answers the request with the current revision, so the client knows
+// it is subscribed, then streams session events to it: a rev event for every
 // revision, in order, with the frame when asked for; a gap event for
 // revisions no longer kept; and an exit event, after which the stream ends.
 func (sv *Server) events(ctx context.Context, gone <-chan struct{}, w *bufio.Writer, req Request) {
@@ -295,9 +316,12 @@ func (sv *Server) events(ctx context.Context, gone <-chan struct{}, w *bufio.Wri
 		w.Flush()
 		return
 	}
-	send := func(ev Event) bool { return enc.Encode(ev) == nil && w.Flush() == nil }
+	send := func(v any) bool { return enc.Encode(v) == nil && w.Flush() == nil }
 	ch, unsub := sv.subscribe()
 	defer func() { unsub() }()
+	if !send(Response{ID: req.ID, OK: true, Result: RevResult{Rev: sv.s.Rev()}}) {
+		return
+	}
 	var last uint64 // the last revision the client has
 	if a.Since != nil {
 		last = *a.Since
@@ -338,8 +362,8 @@ func (sv *Server) events(ctx context.Context, gone <-chan struct{}, w *bufio.Wri
 	}
 	exit := func() {
 		catchUp()
-		code := exitCode(sv.s.ExitErr())
-		send(Event{Event: "exit", Rev: sv.s.Rev(), T: sv.s.Elapsed().Seconds(), Exit: &code})
+		code, sig := ExitStatus(sv.s.ExitErr())
+		send(Event{Event: "exit", Rev: sv.s.Rev(), T: sv.s.Elapsed().Seconds(), Exit: &code, Signal: sig})
 	}
 	if !catchUp() {
 		return
@@ -411,13 +435,22 @@ func nonNil(l []string) []string {
 	return l
 }
 
-func exitCode(err error) int {
+// ExitStatus is a program's exit status and, if a signal ended it, that
+// signal's name (KILL): the status is then 128 plus its number, as shells
+// report it. It is -1 if err is not from a program's exit.
+func ExitStatus(err error) (code int, signal string) {
 	if err == nil {
-		return 0
+		return 0, ""
+	}
+	var st interface{ Sys() any }
+	if errors.As(err, &st) {
+		if ws, ok := st.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+			return 128 + int(ws.Signal()), strings.TrimPrefix(unix.SignalName(ws.Signal()), "SIG")
+		}
 	}
 	var ec interface{ ExitCode() int }
 	if errors.As(err, &ec) {
-		return ec.ExitCode()
+		return ec.ExitCode(), ""
 	}
-	return -1
+	return -1, ""
 }

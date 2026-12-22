@@ -51,7 +51,7 @@ func TestDurationJSON(t *testing.T) {
 	if err := req.Bind(&a); err != nil {
 		t.Fatal(err)
 	}
-	if time.Duration(a.Stable) != 300*time.Millisecond || time.Duration(a.Timeout) != 5*time.Second {
+	if time.Duration(a.Stable) != 300*time.Millisecond || time.Duration(*a.Timeout) != 5*time.Second {
 		t.Fatalf("args = %+v", a)
 	}
 	b, _ := json.Marshal(Duration(1500 * time.Millisecond))
