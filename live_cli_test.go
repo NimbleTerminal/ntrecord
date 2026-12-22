@@ -446,3 +446,22 @@ func TestLiveRejectsBadLinger(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+// Agents reached the live workflow only through skill show; -h shows it.
+func TestUsageShowsLiveWorkflowAndSkill(t *testing.T) {
+	var out bytes.Buffer
+	run(nil, &out, &bytes.Buffer{})
+	for _, want := range []string{"ntrecord ctl --info", "wait --text", "ntrecord skill show"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("usage lacks %q:\n%s", want, out.String())
+		}
+	}
+}
+
+// A program's flag put before -- is the most common slip: say where it goes.
+func TestLiveUnknownFlagSaysProgramFlagsGoAfterDashes(t *testing.T) {
+	_, _, err := runCLI(t, "live", "--tty", "--", "true")
+	if err == nil || !strings.Contains(err.Error(), "after --") || !strings.Contains(err.Error(), "-tty") {
+		t.Fatalf("err = %v", err)
+	}
+}

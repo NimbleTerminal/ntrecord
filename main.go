@@ -59,7 +59,16 @@ can drive and observe it; ctl is that client. Both record everything.
 validate checks tapes (syntax, fonts, themes, Require, outputs) without recording.
 doctor checks that this machine can record.
 skill show prints the skill that teaches an agent to use ntrecord; skill install
-installs it for the agents on this machine.`
+installs it for the agents on this machine.
+
+Drive a program step by step (start live in the background; each ctl is one
+request; ntrecord skill show has the whole guide):
+
+  ntrecord live --info /tmp/s.json --dir ./session -- ./my-tui --its-flags &
+  ntrecord ctl --info /tmp/s.json wait --text 'Ready'
+  ntrecord ctl --info /tmp/s.json key Down Enter
+  ntrecord ctl --info /tmp/s.json screen
+  ntrecord ctl --info /tmp/s.json stop`
 
 const validateUsage = `Usage: ntrecord validate <file.tape>...
 
