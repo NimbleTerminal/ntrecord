@@ -271,8 +271,17 @@ func liveCommand(args []string, stdout, stderr io.Writer) error {
 			return err
 		}
 	}
-	fmt.Fprintf(notes, "socket: %s\ndir: %s\n", socket, dir)
+	// Printed apart: a stalled terminal must not keep the session from serving.
+	lines, printed := make(chan string, 2), make(chan struct{})
+	go func() {
+		defer close(printed)
+		for l := range lines {
+			io.WriteString(notes, l)
+		}
+	}()
+	lines <- fmt.Sprintf("socket: %s\ndir: %s\n", socket, dir)
 	serveErr := sv.Serve(ctx)
+	s.WaitShown(ctx) // a program that ended by itself; a stopped session doesn't wait for a slow terminal
 	stopErr := s.Stop(0)
 	end := time.Now()
 	code := -1
@@ -289,7 +298,12 @@ func liveCommand(args []string, stdout, stderr io.Writer) error {
 	}
 	// The exit status is the session's record, not this command's failure: a
 	// stopped session ends its program with a hangup.
-	fmt.Fprintf(notes, "exit: %d\n", code)
+	lines <- fmt.Sprintf("exit: %d\n", code)
+	close(lines)
+	select {
+	case <-printed:
+	case <-time.After(time.Second): // nor may it keep the session from ending
+	}
 	_ = stopErr
 	return serveErr
 }

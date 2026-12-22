@@ -160,7 +160,8 @@ ntrecord ctl --info /tmp/s.json stop
 - The program's own flags go after `--` (`-- ./my-tui -tty`); a flag before it
   is ntrecord's.
 - `key` takes key names (`Down`, `Enter`, `Ctrl+C`, `Alt+x`) or any single
-  character (`key '<' '>'`); `type` sends text.
+  character (`key '<' '>' +`); `type` sends text. Text that starts with dashes
+  goes after `--`: `type -- '--help'`. A flag an op doesn't have is an error.
 - `stop` ends the program if it is still running: `{"exit":…,"stopped":true,
   "signal":"HUP"}` is a normal stop, whatever the exit code. After the program
   has exited (say it quit on `q`), `stop` reports its own exit. Without a stop,
@@ -182,6 +183,7 @@ ntrecord ctl --info /tmp/s.json stop
 - Errors you may see, verbatim:
   - `wait timed out after 5s for /Ready/; last screen: ...`
   - `socket PATH is in use by another ntrecord live session`
+  - `no answer from SOCKET after 30s: is it an ntrecord live session?`
   - `socket directory DIR is writable by others; use a private directory`
 - The protocol (JSON lines over the socket) is documented in `docs/live.md`.
 

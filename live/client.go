@@ -25,11 +25,16 @@ import (
 type Client struct {
 	socket string
 
+	turn chan struct{} // holds a token while a call has the connection
+	done chan struct{} // closed by Close
+
+	// Only the call whose turn it is sets conn and uses rd and next. mu lets
+	// Close reach conn meanwhile.
 	mu     sync.Mutex
 	conn   net.Conn
+	closed bool
 	rd     *bufio.Reader
 	next   int
-	closed bool
 }
 
 // ErrClosed is returned by calls on a closed Client.
@@ -37,7 +42,7 @@ var ErrClosed = errors.New("ntrecord live: client is closed")
 
 // Dial connects to the session listening on socket.
 func Dial(ctx context.Context, socket string) (*Client, error) {
-	c := &Client{socket: socket}
+	c := &Client{socket: socket, turn: make(chan struct{}, 1), done: make(chan struct{})}
 	if err := c.connect(ctx); err != nil {
 		return nil, err
 	}
@@ -88,6 +93,12 @@ func (c *Client) connect(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("ntrecord live: connect to %s: %w", c.socket, err)
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		conn.Close()
+		return ErrClosed
+	}
 	c.conn, c.rd = conn, bufio.NewReaderSize(conn, 64*1024)
 	return nil
 }
@@ -95,22 +106,29 @@ func (c *Client) connect(ctx context.Context) error {
 // drop closes the connection after a call went wrong; the next call
 // reconnects.
 func (c *Client) drop() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.conn != nil {
 		c.conn.Close()
 	}
-	c.conn, c.rd = nil, nil
+	c.conn = nil
 }
 
-// Close closes the connection. Calls after Close return ErrClosed.
+// Close closes the connection, without waiting for calls in flight: they,
+// and calls after Close, return ErrClosed.
 func (c *Client) Close() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.closed {
+		return nil
+	}
 	c.closed = true
+	close(c.done)
 	if c.conn == nil {
 		return nil
 	}
 	err := c.conn.Close()
-	c.conn, c.rd = nil, nil
+	c.conn = nil
 	return err
 }
 
@@ -143,14 +161,29 @@ type response struct {
 // Call sends any op with args and decodes its result into result (which may
 // be nil). A refused request returns an *Error.
 func (c *Client) Call(ctx context.Context, op string, args, result any) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.closed {
+	select {
+	case c.turn <- struct{}{}:
+		defer func() { <-c.turn }()
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-c.done:
 		return ErrClosed
 	}
-	if c.conn == nil {
+	c.mu.Lock()
+	conn, closed := c.conn, c.closed
+	c.mu.Unlock()
+	if closed {
+		return ErrClosed
+	}
+	if conn == nil {
 		if err := c.connect(ctx); err != nil {
 			return err
+		}
+		c.mu.Lock()
+		conn = c.conn
+		c.mu.Unlock()
+		if conn == nil {
+			return ErrClosed
 		}
 	}
 	c.next++
@@ -158,16 +191,24 @@ func (c *Client) Call(ctx context.Context, op string, args, result any) error {
 	if err != nil {
 		return err
 	}
-	conn := c.conn
 	conn.SetDeadline(time.Time{})
 	stop := context.AfterFunc(ctx, func() { conn.SetDeadline(time.Unix(1, 0)) })
-	defer stop()
+	defer func() {
+		if !stop() { // it ran, or is about to: the deadline would hit the next call
+			c.drop()
+		}
+	}()
 	var raw []byte
 	if _, err = conn.Write(line); err == nil {
 		raw, err = c.rd.ReadBytes('\n')
 	}
 	if err != nil {
 		c.drop()
+		select {
+		case <-c.done:
+			return ErrClosed
+		default:
+		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}

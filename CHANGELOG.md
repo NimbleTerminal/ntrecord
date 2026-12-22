@@ -19,6 +19,11 @@
   Input ops take `--settle D` (and `ntrecord live --settle D`), the longest to
   wait for the screen to settle; `0s` answers at once.
   Request ids may be numbers or strings and are echoed as sent.
+  `--detach` runs the session in the background and returns once `ctl` can drive
+  it. A session ends 30s after its program exits; `--linger D` changes that, and
+  `--linger forever` serves until a `stop`. `ctl` refuses flags and arguments an
+  op doesn't take, takes text that starts with dashes after `--`, and gives up
+  on a socket that never answers.
 - `render`: `Cells`, `Cursor`, `Title`, `AltScreen`, `Placements`,
   `PlacementImage`, `VisibleState`, `VisibleHash`, `Mouse`, `Resize`, `ScrollbackLen` and `Scrollback`.
 - `asciicast`: `Writer.Input`, `Writer.Marker` and `Writer.Resize`.
