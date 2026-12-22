@@ -13,6 +13,11 @@ import (
 // keyboard flags are read from the same terminal that receives PTY output.
 func (r *Renderer) Key(spec string) ([]byte, error) {
 	parts := strings.Split(spec, "+")
+	if spec == "+" { // "+" is a key as well as the separator
+		parts = []string{"+"}
+	} else if chord, ok := strings.CutSuffix(spec, "++"); ok {
+		parts = append(strings.Split(chord, "+"), "+")
+	}
 	n := 0
 	for n < len(parts) && (parts[n] == "Ctrl" || parts[n] == "Alt" || parts[n] == "Shift") {
 		n++
@@ -51,6 +56,11 @@ func (r *Renderer) Key(spec string) ([]byte, error) {
 	var cp rune
 	if utf8.RuneCountInString(name) == 1 {
 		cp, _ = utf8.DecodeRuneInString(name)
+		if len(parts) == 1 && cp >= 'A' && cp <= 'Z' {
+			// "U" alone is the shifted key; in "Ctrl+C" the capital only
+			// names it.
+			mods |= vt.ModShift
+		}
 		cp = unicode.ToLower(cp)
 		switch {
 		case cp >= 'a' && cp <= 'z':
@@ -69,6 +79,16 @@ func (r *Renderer) Key(spec string) ([]byte, error) {
 	if name == "Space" {
 		text = " "
 		cp = ' '
+	}
+	if keyName == "" && text != "" && unicode.IsPrint(cp) {
+		// A printable character with no key of its own on the layout ("<",
+		// "!", "é"): send it as text, as TypeRune does.
+		text = name
+		if mods&vt.ModShift != 0 {
+			text = strings.ToUpper(text)
+		}
+		cp, _ = utf8.DecodeRuneInString(text)
+		return r.encodeKey(vt.KeyUnidentified, mods, text, cp)
 	}
 	key, err := vt.ParseKey(keyName)
 	if err != nil {
