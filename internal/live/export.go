@@ -149,11 +149,14 @@ func ExportTape(dir string, w io.Writer) error {
 	return err
 }
 
-func tapeTimeout(d Duration) string {
-	if d <= 0 {
-		return "10s"
+func tapeTimeout(d *Duration) string {
+	switch {
+	case d == nil:
+		return defaultWaitTimeout.String()
+	case *d == 0:
+		return "10s" // it was already there, but a replay may be slower
 	}
-	return time.Duration(d).String()
+	return time.Duration(*d).String()
 }
 
 // escapeSlash escapes the slashes that would end a tape regex literal,

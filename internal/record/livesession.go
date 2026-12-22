@@ -60,6 +60,20 @@ func (s *Session) Snapshot(rev uint64) (Snapshot, bool) {
 	return Snapshot{}, false
 }
 
+// Between returns the snapshots kept for revisions from to to, oldest first.
+// It starts later if from is no longer kept.
+func (s *Session) Between(from, to uint64) []Snapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []Snapshot
+	for _, h := range s.history {
+		if h.Rev >= from && h.Rev <= to {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
 // Latest returns the snapshot of the current revision.
 func (s *Session) Latest() Snapshot {
 	s.mu.Lock()

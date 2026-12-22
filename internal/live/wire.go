@@ -30,6 +30,7 @@ type (
 	WaitArgs         = wire.WaitArgs
 	WaitResult       = wire.WaitResult
 	RevResult        = wire.RevResult
+	InputResult      = wire.InputResult
 	ShotArgs         = wire.ShotArgs
 	ShotResult       = wire.ShotResult
 	MarkArgs         = wire.MarkArgs

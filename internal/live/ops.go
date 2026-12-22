@@ -3,6 +3,7 @@ package live
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image/png"
@@ -24,6 +25,12 @@ var inputOps = map[string]bool{"key": true, "type": true, "paste": true, "mouse"
 func (sv *Server) dispatch(ctx context.Context, conn int, req Request) Response {
 	revBefore := sv.s.Rev()
 	result, e := sv.do(ctx, req)
+	if e != nil {
+		result = nil // a refusal carries no result
+	} else if r, ok := result.(InputResult); ok {
+		r.Before = revBefore
+		result = r
+	}
 	resp := Response{ID: req.ID, OK: e == nil, Result: result, Error: e}
 	entry := LogEntry{At: sv.s.Elapsed(), Conn: conn, Request: req, Response: resp, RevBefore: revBefore, RevAfter: sv.s.Rev()}
 	if inputOps[req.Op] && e == nil {
@@ -67,9 +74,17 @@ func (sv *Server) do(ctx context.Context, req Request) (any, *Error) {
 			return nil, e
 		}
 	}
+	if inputOps[req.Op] {
+		var a struct{ Settle *Duration }
+		if json.Unmarshal(req.Args(), &a) == nil { // the op's own bind reports a bad one
+			if e := notNegative("settle", a.Settle); e != nil {
+				return nil, e
+			}
+		}
+	}
 	switch req.Op {
 	case "hello":
-		return HelloResult{Protocol: Protocol, Session: sv.opt.SessionID, Program: sv.opt.Program,
+		return HelloResult{Protocol: Protocol, Version: sv.opt.Version, Session: sv.opt.SessionID, Program: sv.opt.Program,
 			Cols: sv.cols(), Rows: sv.rows(), Started: sv.started, Interactive: sv.s.Interactive()}, nil
 	case "screen":
 		var a ScreenArgs
@@ -186,7 +201,32 @@ func (sv *Server) rows() (n int) {
 	return
 }
 
+// checkScope refuses a scope that would be ignored or misread.
+func checkScope(scope string, region *Region) *Error {
+	switch scope {
+	case "", "Screen":
+	case "Line":
+		if region != nil {
+			return Errorf(CodeBadRequest, "scope Line is the cursor's row: give it or a region, not both")
+		}
+	default:
+		return Errorf(CodeBadRequest, "scope %q: want Screen or Line", scope)
+	}
+	return nil
+}
+
+// notNegative refuses negative durations and counts.
+func notNegative(name string, d *Duration) *Error {
+	if d != nil && *d < 0 {
+		return Errorf(CodeBadRequest, "%s %s: want 0s or more", name, time.Duration(*d))
+	}
+	return nil
+}
+
 func (sv *Server) screen(a ScreenArgs) (ScreenResult, *Error) {
+	if e := checkScope(a.Scope, a.Region); e != nil {
+		return ScreenResult{}, e
+	}
 	if a.Rev != nil {
 		return sv.screenAt(*a.Rev, a)
 	}
@@ -283,7 +323,8 @@ func (sv *Server) diff(a DiffArgs) (any, *Error) {
 		for i, l := range cur.State.Lines {
 			res.Changed[i] = l
 		}
-		return res, Errorf(CodeRevExpired, "rev %d is no longer kept (oldest kept %d, now %d); the result holds the whole screen", a.Since, sv.s.Oldest(), cur.Rev)
+		res.Full = true
+		return res, nil
 	}
 	for i, l := range cur.State.Lines {
 		if i >= len(old.State.Lines) || old.State.Lines[i] != l {
@@ -344,7 +385,7 @@ func (sv *Server) input(settle *Duration, fn func(r *render.Renderer) ([]byte, e
 		return nil, Errorf(CodeBadRequest, "%v", err)
 	}
 	sv.settle(sv.settleLimit(settle))
-	return RevResult{Rev: sv.s.Rev()}, nil
+	return InputResult{Rev: sv.s.Rev()}, nil
 }
 
 // pause waits d between two pieces of a request's input. It fails once the
@@ -368,6 +409,12 @@ func pause(ctx context.Context, d time.Duration) *Error {
 func (sv *Server) key(ctx context.Context, a KeyArgs) (any, *Error) {
 	if len(a.Keys) == 0 {
 		return nil, Errorf(CodeBadRequest, "key: keys is empty")
+	}
+	if a.Repeat < 0 {
+		return nil, Errorf(CodeBadRequest, "key: repeat %d: want 1 or more", a.Repeat)
+	}
+	if e := notNegative("interval", &a.Interval); e != nil {
+		return nil, e
 	}
 	// Check every key before sending any, so a refused request sends nothing.
 	var bad *Error
@@ -407,10 +454,13 @@ func (sv *Server) key(ctx context.Context, a KeyArgs) (any, *Error) {
 		}
 	}
 	sv.settle(sv.settleLimit(a.Settle))
-	return RevResult{Rev: sv.s.Rev()}, nil
+	return InputResult{Rev: sv.s.Rev()}, nil
 }
 
 func (sv *Server) typeText(ctx context.Context, a TypeArgs) (any, *Error) {
+	if e := notNegative("interval", &a.Interval); e != nil {
+		return nil, e
+	}
 	if a.Interval <= 0 {
 		return sv.input(a.Settle, func(r *render.Renderer) ([]byte, error) {
 			var out []byte
@@ -436,7 +486,7 @@ func (sv *Server) typeText(ctx context.Context, a TypeArgs) (any, *Error) {
 		}
 	}
 	sv.settle(sv.settleLimit(a.Settle))
-	return RevResult{Rev: sv.s.Rev()}, nil
+	return InputResult{Rev: sv.s.Rev()}, nil
 }
 
 // settle waits up to 300ms for the input to change the screen, then until the
@@ -489,7 +539,7 @@ func (sv *Server) resize(a ResizeArgs) (any, *Error) {
 		return nil, Errorf(CodeBadRequest, "resize to %dx%d: %v", a.Cols, a.Rows, err)
 	}
 	sv.settle(sv.settleLimit(a.Settle)) // let the program redraw for its new size
-	return RevResult{Rev: sv.s.Rev()}, nil
+	return InputResult{Rev: sv.s.Rev()}, nil
 }
 
 // defaultSettle is how long input ops wait at most for the screen to settle.
@@ -568,8 +618,8 @@ func (sv *Server) stopProgram(a StopArgs) (any, *Error) {
 		return nil, Errorf(CodeBadRequest, "stop: signal %q: want HUP, INT, TERM or KILL", a.Signal)
 	}
 	err := sv.s.Stop(sig)
-	exit := exitCode(sv.s.ExitErr())
-	res := StopResult{Exit: &exit}
+	exit, ended := ExitStatus(sv.s.ExitErr())
+	res := StopResult{Exit: &exit, Signal: ended}
 	if sv.s.EndedByStop() {
 		// The program died of the stop that was asked for: not an error.
 		res.Stopped = true

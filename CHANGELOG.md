@@ -23,7 +23,9 @@
   it. A session ends 30s after its program exits; `--linger D` changes that, and
   `--linger forever` serves until a `stop`. `ctl` refuses flags and arguments an
   op doesn't take, takes text that starts with dashes after `--`, and gives up
-  on a socket that never answers.
+  on a socket that never answers. Input ops answer with `before`, the revision
+  before the input, and `wait --after REV` matches only what changed since. A program
+  ended by signal N reports exit 128+N and the signal's name.
 - `render`: `Cells`, `Cursor`, `Title`, `AltScreen`, `Placements`,
   `PlacementImage`, `VisibleState`, `VisibleHash`, `Mouse`, `Resize`, `ScrollbackLen` and `Scrollback`.
 - `asciicast`: `Writer.Input`, `Writer.Marker` and `Writer.Resize`.

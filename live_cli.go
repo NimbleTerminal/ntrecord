@@ -61,7 +61,8 @@ type sessionFile struct {
 	Theme   string     `json:"theme,omitempty"`
 	Start   time.Time  `json:"start"`
 	End     *time.Time `json:"end,omitempty"`
-	Exit    *int       `json:"exit,omitempty"`
+	Exit    *int       `json:"exit,omitempty"`   // 128+N when signal N ended it
+	Signal  string     `json:"signal,omitempty"` // that signal, such as KILL
 	Version string     `json:"ntrecord"`
 }
 
@@ -259,7 +260,7 @@ func liveCommand(args []string, stdout, stderr io.Writer) error {
 		s.Stop(0)
 		return err
 	}
-	sv, err := live.Listen(socket, s, dir, live.ServerOptions{Settle: settle, KeyframeEvery: *keyframeEvery, ExitWithProgram: exitWith, Linger: linger, SessionID: id, Program: command})
+	sv, err := live.Listen(socket, s, dir, live.ServerOptions{Settle: settle, KeyframeEvery: *keyframeEvery, ExitWithProgram: exitWith, Linger: linger, SessionID: id, Program: command, Version: version})
 	if err != nil {
 		s.Stop(0)
 		return err
@@ -275,14 +276,8 @@ func liveCommand(args []string, stdout, stderr io.Writer) error {
 	serveErr := sv.Serve(ctx)
 	stopErr := s.Stop(0)
 	end := time.Now()
-	code := -1
-	var ec interface{ ExitCode() int }
-	if exitErr := s.ExitErr(); exitErr == nil {
-		code = 0
-	} else if errors.As(exitErr, &ec) {
-		code = ec.ExitCode()
-	}
-	sf.End, sf.Exit = &end, &code
+	code, sig := live.ExitStatus(s.ExitErr())
+	sf.End, sf.Exit, sf.Signal = &end, &code, sig
 	writeJSONAtomic(filepath.Join(dir, "session.json"), sf)
 	if *infoFlag != "" {
 		removeInfo(*infoFlag, id)

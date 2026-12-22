@@ -36,7 +36,7 @@ func TestClientDrivesSession(t *testing.T) {
 	if _, err := c.Type(ctx, wire.TypeArgs{Text: "hello"}); err != nil {
 		t.Fatal(err)
 	}
-	w, err := c.Wait(ctx, wire.WaitArgs{Text: "hel+o", Timeout: wire.Duration(5 * time.Second)})
+	w, err := c.Wait(ctx, wire.WaitArgs{Text: "hel+o", Timeout: wire.For(5 * time.Second)})
 	if err != nil || w.Matched != "hello" {
 		t.Fatalf("Wait = %+v, %v", w, err)
 	}
@@ -108,7 +108,7 @@ func TestClientContextCancelReconnects(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	_, err := c.Wait(ctx, wire.WaitArgs{Text: "NEVER", Timeout: wire.Duration(30 * time.Second)})
+	_, err := c.Wait(ctx, wire.WaitArgs{Text: "NEVER", Timeout: wire.For(30 * time.Second)})
 	if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 5*time.Second {
 		t.Fatalf("Wait under a 200ms context: %v after %v", err, time.Since(start))
 	}

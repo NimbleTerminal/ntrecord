@@ -17,71 +17,21 @@ import (
 
 // Keyframe is a self-contained snapshot of the screen. Nothing in it depends
 // on the terminal engine: colors are as the program set them, images are
-// referenced by content hash.
+// referenced by content hash. Cursor, runs, images and statuses have the
+// protocol's shapes.
 type Keyframe struct {
-	V         int                    `json:"v"`
-	Rev       uint64                 `json:"rev"`
-	T         float64                `json:"t"`
-	Cols      int                    `json:"cols"`
-	Rows      int                    `json:"rows"`
-	Cursor    KCursor                `json:"cursor"`
-	Title     string                 `json:"title"`
-	AltScreen bool                   `json:"alt_screen"`
-	Lines     []string               `json:"lines"`
-	Runs      [][]KRun               `json:"runs"`
-	Images    []KImage               `json:"images,omitempty"`
-	Status    []render.ProgramStatus `json:"status,omitempty"`
-}
-
-type KCursor struct {
-	Row     int  `json:"row"`
-	Col     int  `json:"col"`
-	Visible bool `json:"visible"`
-}
-
-// KColor is a palette index or a "#rrggbb" color; a nil *KColor is the default.
-type KColor struct {
-	Idx *int   `json:"idx,omitempty"`
-	RGB string `json:"rgb,omitempty"`
-}
-
-type KRun struct {
-	Col           int     `json:"col"`
-	Len           int     `json:"len"`
-	Text          string  `json:"text"`
-	FG            *KColor `json:"fg,omitempty"`
-	BG            *KColor `json:"bg,omitempty"`
-	Bold          bool    `json:"bold,omitempty"`
-	Faint         bool    `json:"faint,omitempty"`
-	Italic        bool    `json:"italic,omitempty"`
-	Underline     bool    `json:"underline,omitempty"`
-	Blink         bool    `json:"blink,omitempty"`
-	Inverse       bool    `json:"inverse,omitempty"`
-	Invisible     bool    `json:"invisible,omitempty"`
-	Strikethrough bool    `json:"strikethrough,omitempty"`
-	Image         uint32  `json:"image,omitempty"` // cells showing this image through placeholders
-}
-
-type KImage struct {
-	ID   uint32 `json:"id"`
-	Row  int    `json:"row"`
-	Col  int    `json:"col"`
-	Rows int    `json:"rows"`
-	Cols int    `json:"cols"`
-	Hash string `json:"hash"`
-	// Virtual images are shown through placeholder cells (runs with "image").
-	Virtual bool `json:"virtual,omitempty"`
-}
-
-func kcolor(c render.Color) *KColor {
-	switch c.Kind {
-	case render.ColorPalette:
-		i := int(c.Index)
-		return &KColor{Idx: &i}
-	case render.ColorRGB:
-		return &KColor{RGB: fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B)}
-	}
-	return nil
+	V         int      `json:"v"`
+	Rev       uint64   `json:"rev"`
+	T         float64  `json:"t"`
+	Cols      int      `json:"cols"`
+	Rows      int      `json:"rows"`
+	Cursor    Cursor   `json:"cursor"`
+	Title     string   `json:"title"`
+	AltScreen bool     `json:"alt_screen"`
+	Lines     []string `json:"lines"`
+	Runs      [][]Run  `json:"runs"`
+	Images    []Image  `json:"images,omitempty"`
+	Status    []Status `json:"status,omitempty"`
 }
 
 // keyframer writes numbered keyframes into dir/keyframes and image blobs into
@@ -129,27 +79,18 @@ func (k *keyframer) write(s *record.Session) (KeyframeResult, *Error) {
 		if err != nil {
 			return err
 		}
-		kf.Cursor = KCursor{Row: cur.Row, Col: cur.Col, Visible: cur.Visible}
+		kf.Cursor = wireCursor(cur)
 		if kf.AltScreen, err = r.AltScreen(); err != nil {
 			return err
 		}
-		kf.Status = r.ProgramStatuses()
-		for _, line := range runs {
-			var kr []KRun
-			for _, run := range line {
-				st := run.Style
-				kr = append(kr, KRun{Col: run.Col, Len: run.Len, Text: run.Text, Image: run.Image, FG: kcolor(st.FG), BG: kcolor(st.BG),
-					Bold: st.Bold, Faint: st.Faint, Italic: st.Italic, Underline: st.Underline, Blink: st.Blink,
-					Inverse: st.Inverse, Invisible: st.Invisible, Strikethrough: st.Strikethrough})
-			}
-			kf.Runs = append(kf.Runs, kr)
-		}
+		kf.Status = wireStatuses(r.ProgramStatuses())
+		kf.Runs = wireRuns(runs)
 		ps, err := r.Placements()
 		if err != nil {
 			return err
 		}
+		kf.Images = wireImages(ps)
 		for _, p := range ps {
-			kf.Images = append(kf.Images, KImage{ID: p.ID, Row: p.Row, Col: p.Col, Rows: p.Rows, Cols: p.Cols, Hash: p.Hash, Virtual: p.Virtual})
 			hexsum := strings.TrimPrefix(p.Hash, "sha256:")
 			if _, err := hex.DecodeString(hexsum); err != nil {
 				continue

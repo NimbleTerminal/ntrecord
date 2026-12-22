@@ -63,17 +63,19 @@ func TestCtlGivesUpOnASilentSocket(t *testing.T) {
 	prev := ctlAnswer
 	ctlAnswer = 300 * time.Millisecond
 	defer func() { ctlAnswer = prev }()
-	got := make(chan error, 1)
-	go func() {
-		got <- run([]string{"ctl", "--socket", sock, "screen"}, &strings.Builder{}, &strings.Builder{})
-	}()
-	select {
-	case err := <-got:
-		if err == nil || !strings.Contains(err.Error(), sock) || exitCodeOf(err) != 1 {
-			t.Fatalf("err = %v (exit %d)", err, exitCodeOf(err))
+	for _, op := range []string{"screen", "events"} {
+		got := make(chan error, 1)
+		go func() {
+			got <- run([]string{"ctl", "--socket", sock, op}, &strings.Builder{}, &strings.Builder{})
+		}()
+		select {
+		case err := <-got:
+			if err == nil || !strings.Contains(err.Error(), "no answer from "+sock) || exitCodeOf(err) != 1 {
+				t.Fatalf("%s: err = %v (exit %d)", op, err, exitCodeOf(err))
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("ctl %s hangs", op)
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("ctl hangs")
 	}
 }
 
@@ -108,5 +110,30 @@ func TestLiveLeavesANewerInfoFile(t *testing.T) {
 	stopLive(t, &c)
 	if got, err := os.ReadFile(old.info); err != nil || string(got) != string(newer) {
 		t.Fatalf("the newer session's info file: %q, %v", got, err)
+	}
+}
+
+func TestCtlWaitAfter(t *testing.T) {
+	m, err := buildRequest("wait", []string{"--text", "x", "--after", "7"})
+	if err != nil || m["after"] != 7 {
+		t.Fatalf("wait --after = %v, %v", m, err)
+	}
+	if d := requestTime(map[string]any{"op": "wait", "timeout": "0s"}); d != 0 {
+		t.Fatalf("a wait that looks once takes %v", d)
+	}
+}
+
+// A program ended by a signal says so everywhere ctl and live report it.
+func TestSignalDeathIsReported(t *testing.T) {
+	lr := startLive(t, nil, "sleep 0.3; kill -KILL $$")
+	if out := mustCtl(t, lr, "wait", "--exit"); out != "exited 137 (signal KILL)\n" {
+		t.Errorf("wait --exit = %q", out)
+	}
+	if out := mustCtl(t, lr, "stop"); !strings.Contains(out, `"exit":137`) || !strings.Contains(out, `"signal":"KILL"`) || strings.Contains(out, "stopped") {
+		t.Errorf("stop = %s", out)
+	}
+	<-lr.done
+	if data, _ := os.ReadFile(filepath.Join(lr.dir, "session.json")); !strings.Contains(string(data), `"signal": "KILL"`) {
+		t.Errorf("session.json = %s", data)
 	}
 }

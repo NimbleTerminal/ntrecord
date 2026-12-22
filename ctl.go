@@ -36,9 +36,11 @@ wait timed out.
   (text that starts with dashes goes after --: type -- '--help')
   (key, type, paste, mouse and resize take --settle D: the longest to wait
   for the screen to settle before answering; 0s answers at once)
-  wait --text REGEXP [--line] [--region R,C,ROWS,COLS] [--timeout D]
+  wait --text REGEXP [--line] [--region R,C,ROWS,COLS] [--after REV] [--timeout D]
+      (--after REV: match only text on rows that changed after REV; give the
+      "before" that key and the other input ops answer with)
   wait --stable D [--timeout D]
-  wait --status state=S,app=A,id=I,kind=K [--timeout D]
+  wait --status state=S,app=A,id=I,kind=K [--after REV] [--timeout D]
   wait --exit [--timeout D]
   keyframe
   mark NOTE
@@ -80,7 +82,7 @@ var opSpecs = map[string]opSpec{
 	"type":       {flags: "interval settle", args: -1},
 	"paste":      {flags: "settle", args: -1},
 	"mouse":      {flags: "button delta settle", args: 3},
-	"wait":       {flags: "text region stable status timeout", bools: "line exit"},
+	"wait":       {flags: "text region after stable status timeout", bools: "line exit"},
 	"keyframe":   {},
 	"mark":       {args: -1},
 	"resize":     {flags: "settle", args: 2},
@@ -268,6 +270,13 @@ func buildRequest(op string, args []string) (map[string]any, error) {
 		if v, ok := flags["text"]; ok {
 			m["text"] = v
 		}
+		if v, ok := flags["after"]; ok {
+			n, err := atoi(v)
+			if err != nil {
+				return nil, err
+			}
+			m["after"] = n
+		}
 		if v, ok := flags["stable"]; ok {
 			m["stable"] = v
 		}
@@ -377,10 +386,10 @@ func requestTime(req map[string]any) time.Duration {
 	n := 0
 	switch req["op"] {
 	case "wait":
-		if d := dur("timeout"); d > 0 {
-			return d
+		if _, ok := req["timeout"]; !ok {
+			return 30 * time.Second // the server's default
 		}
-		return 30 * time.Second // the server's default
+		return dur("timeout")
 	case "type":
 		text, _ := req["text"].(string)
 		n = len(text)
@@ -447,7 +456,13 @@ func ctlCommand(args []string, stdout, stderr io.Writer) error {
 		var a live.EventsArgs
 		b, _ := json.Marshal(req)
 		json.Unmarshal(b, &a)
-		ev, err := c.Events(ctx, a)
+		ectx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		late := time.AfterFunc(ctlAnswer, cancel)
+		ev, err := c.Events(ectx, a)
+		if !late.Stop() {
+			return noAnswer(op, socket, info, ctlAnswer)
+		}
 		if err != nil {
 			return ctlError(err)
 		}
@@ -473,10 +488,7 @@ func ctlCommand(args []string, stdout, stderr io.Writer) error {
 	err = c.Call(cctx, op, req, &result)
 	cancel()
 	if errors.Is(err, context.DeadlineExceeded) {
-		if socket == "" || info != "" {
-			socket = info
-		}
-		return fmt.Errorf("ctl: %s: no answer from %s after %v: is it an ntrecord live session?", op, socket, limit)
+		return noAnswer(op, socket, info, limit)
 	}
 	if asJSON {
 		// One request on a fresh connection: its id is 1.
@@ -495,6 +507,13 @@ func ctlCommand(args []string, stdout, stderr io.Writer) error {
 		printResult(stdout, op, result)
 	}
 	return ctlError(err)
+}
+
+func noAnswer(op, socket, info string, after time.Duration) error {
+	if info != "" {
+		socket = info
+	}
+	return fmt.Errorf("ctl: %s: no answer from %s after %v: is it an ntrecord live session?", op, socket, after)
 }
 
 // ctlError turns a failed call into ctl's exit status.
@@ -544,7 +563,11 @@ func printResult(w io.Writer, op string, raw json.RawMessage) {
 		if m["matched"] != nil {
 			fmt.Fprintf(w, "matched %q at rev %v\n", m["matched"], m["rev"])
 		} else if m["exit"] != nil {
-			fmt.Fprintf(w, "exited %v\n", m["exit"])
+			fmt.Fprintf(w, "exited %v", m["exit"])
+			if m["signal"] != nil {
+				fmt.Fprintf(w, " (signal %v)", m["signal"])
+			}
+			fmt.Fprintln(w)
 		} else {
 			fmt.Fprintf(w, "rev %v\n", m["rev"])
 		}

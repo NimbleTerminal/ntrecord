@@ -91,7 +91,7 @@ func TestClientCloseInterruptsACall(t *testing.T) {
 	c := dialClient(t, h)
 	got := make(chan error, 1)
 	go func() {
-		_, err := c.Wait(context.Background(), wire.WaitArgs{Text: "never", Timeout: wire.Duration(4 * time.Second)})
+		_, err := c.Wait(context.Background(), wire.WaitArgs{Text: "never", Timeout: wire.For(4 * time.Second)})
 		got <- err
 	}()
 	time.Sleep(200 * time.Millisecond)
@@ -118,7 +118,7 @@ func TestQueuedClientCallHonorsItsContext(t *testing.T) {
 	c := dialClient(t, h)
 	first := make(chan error, 1)
 	go func() {
-		_, err := c.Wait(context.Background(), wire.WaitArgs{Text: "ready", Timeout: wire.Duration(10 * time.Second)})
+		_, err := c.Wait(context.Background(), wire.WaitArgs{Text: "ready", Timeout: wire.For(10 * time.Second)})
 		first <- err
 	}()
 	time.Sleep(200 * time.Millisecond)

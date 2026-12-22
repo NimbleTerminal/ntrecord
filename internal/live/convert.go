@@ -56,7 +56,12 @@ func wireImages(ps []render.Placement) []wire.Image {
 func wireStatuses(st []render.ProgramStatus) []wire.Status {
 	out := make([]wire.Status, 0, len(st))
 	for _, s := range st {
-		out = append(out, wire.Status{ID: s.ID, State: s.State, Kind: s.Kind, App: s.App, Title: s.Title, Message: s.Message, Progress: s.Progress})
+		w := wire.Status{ID: s.ID, State: s.State, Kind: s.Kind, App: s.App, Title: s.Title, Message: s.Message}
+		if s.Progress >= 0 {
+			p := s.Progress
+			w.Progress = &p
+		}
+		out = append(out, w)
 	}
 	return out
 }

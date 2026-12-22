@@ -1,7 +1,9 @@
 package live
 
 import (
+	"bufio"
 	"encoding/json"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -38,6 +40,14 @@ func startEvents(t *testing.T, h *harness, args map[string]any) *client {
 	}
 	b, _ := json.Marshal(m)
 	c.conn.Write(append(b, '\n'))
+	c.conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+	line, err := c.rd.ReadBytes('\n') // the answer; events follow
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes := string(line); !strings.Contains(bytes, `"ok":true`) {
+		c.rd = bufio.NewReader(io.MultiReader(strings.NewReader(bytes), c.rd))
+	}
 	return c
 }
 
