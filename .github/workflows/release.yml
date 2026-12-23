@@ -20,7 +20,7 @@ jobs:
   # macOS supplies the SDK for both Darwin architectures; Zig builds Linux.
   # Snapshots and manual runs never publish or require signing/tap secrets.
   package:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -52,9 +52,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15
+          - runner: macos-26
             target: darwin_arm64
-          - runner: macos-15-intel
+          - runner: macos-26-intel
             target: darwin_amd64
           - runner: ubuntu-24.04
             target: linux_amd64
@@ -89,7 +89,7 @@ jobs:
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: smoke
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 60
     permissions:
       contents: write
