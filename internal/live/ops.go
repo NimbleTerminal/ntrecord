@@ -244,6 +244,11 @@ func (sv *Server) screen(a ScreenArgs) (ScreenResult, *Error) {
 		if res.AltScreen, e = r.AltScreen(); e != nil {
 			return e
 		}
+		images, e := r.Placements()
+		if e != nil {
+			return e
+		}
+		res.Images = len(images)
 		region := Region{}
 		if a.Scope == "Line" {
 			region = Region{Row: res.Cursor.Row, Rows: 1}

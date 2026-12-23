@@ -176,7 +176,8 @@ ntrecord ctl --info /tmp/s.json stop
 - `screen --cells` adds style runs; `diff REV` lists lines changed since a revision
   (every visible change bumps `rev`; `full` means REV is too old and all lines are listed); `screen --rev N` shows revision N as it
   was; `events --frames` streams every revision's screen. Kitty images read as
-  blank cells; `images` says where they are, and `shot` shows them.
+  blank cells, so an app that draws its page as an image looks blank here (`ctl
+  screen` says so on stderr); `images` says where they are, and `shot` shows them.
 - `scrollback --count N` reads the N lines that scrolled off above the screen.
 - `resize COLS ROWS` resizes the terminal (the program gets SIGWINCH). An
   `--interactive` session follows the person's terminal size.

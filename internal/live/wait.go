@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	wire "nimbleterminal.dev/ntrecord/live"
 	"nimbleterminal.dev/ntrecord/render"
 )
 
@@ -21,6 +22,9 @@ func (sv *Server) lastScreen() string {
 	s := strings.Join(trimTrailing(res.Lines), "\n")
 	if len(s) > 800 {
 		s = s[len(s)-800:]
+	}
+	if note := wire.ImagesNote(res.Images); note != "" {
+		s += "\n(" + note + ")"
 	}
 	return s
 }

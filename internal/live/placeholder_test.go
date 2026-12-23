@@ -25,6 +25,9 @@ func TestPlaceholderImagesForAgents(t *testing.T) {
 	if !strings.Contains(string(runs), `"image":3`) {
 		t.Fatalf("runs do not mark the image: %s", runs)
 	}
+	if scr["images"] != float64(1) {
+		t.Errorf("screen counts %v images, want 1", scr["images"])
+	}
 	imgs := c.ok("images", nil)["images"].([]any)
 	if len(imgs) != 1 || imgs[0].(map[string]any)["virtual"] != true {
 		t.Fatalf("images = %v", imgs)
@@ -38,6 +41,31 @@ func TestPlaceholderImagesForAgents(t *testing.T) {
 	json.Unmarshal(b, &k)
 	if len(k.Images) != 1 || !k.Images[0].Virtual || !strings.Contains(string(b), `"image":3`) {
 		t.Fatalf("keyframe images = %+v", k.Images)
+	}
+}
+
+// An app that draws its page as an image looks blank to a reader of text.
+func TestWaitTimeoutMentionsImages(t *testing.T) {
+	const hint = "1 image on screen is not in this text"
+	timeout := func(c *client, args map[string]any) string {
+		r := c.call("wait", args)
+		if r.Error == nil || r.Error.Code != CodeTimeout {
+			t.Fatalf("wait %v: %+v", args, r)
+		}
+		return r.Error.Message
+	}
+	c := startServer(t, placeholderScript, false).dial()
+	c.ok("wait", map[string]any{"text": "cd", "timeout": "5s"})
+	if msg := timeout(c, map[string]any{"text": "drawn", "timeout": "0s"}); !strings.Contains(msg, hint) || !strings.Contains(msg, "shot") {
+		t.Errorf("timeout with an image on screen: %s", msg)
+	}
+	c = startServer(t, `echo text; sleep 30`, false).dial()
+	c.ok("wait", map[string]any{"text": "text", "timeout": "5s"})
+	if msg := timeout(c, map[string]any{"text": "drawn", "timeout": "0s"}); strings.Contains(msg, "image") {
+		t.Errorf("timeout without one: %s", msg)
+	}
+	if _, ok := c.ok("screen", nil)["images"]; ok {
+		t.Error("screen counts images where there are none")
 	}
 }
 
