@@ -8,6 +8,7 @@ package live
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -180,6 +181,19 @@ type ScreenResult struct {
 	AltScreen bool     `json:"alt_screen"`
 	Cols      int      `json:"cols"`
 	Rows      int      `json:"rows"`
+	Images    int      `json:"images,omitempty"` // Kitty images now on screen, which Lines can't show; not for a past Rev
+}
+
+// ImagesNote tells a reader of a screen's text that n images are missing from
+// it. "" for none.
+func ImagesNote(n int) string {
+	switch n {
+	case 0:
+		return ""
+	case 1:
+		return "1 image on screen is not in this text; see it with: ntrecord ctl shot"
+	}
+	return fmt.Sprintf("%d images on screen are not in this text; see them with: ntrecord ctl shot", n)
 }
 
 type DiffArgs struct {

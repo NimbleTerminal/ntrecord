@@ -26,6 +26,9 @@
   on a socket that never answers. Input ops answer with `before`, the revision
   before the input, and `wait --after REV` matches only what changed since. A program
   ended by signal N reports exit 128+N and the signal's name.
+- `ntrecord ctl screen` notes on stderr when images are on screen, which its text
+  can't show; `screen` counts them (`images`), and a `wait` that times out
+  mentions them.
 - `render`: `Cells`, `Cursor`, `Title`, `AltScreen`, `Placements`,
   `PlacementImage`, `VisibleState`, `VisibleHash`, `Mouse`, `Resize`, `ScrollbackLen` and `Scrollback`.
 - `asciicast`: `Writer.Input`, `Writer.Marker` and `Writer.Resize`.

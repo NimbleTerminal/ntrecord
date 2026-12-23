@@ -273,6 +273,22 @@ func TestPrintScreenWithoutLines(t *testing.T) {
 	printResult(&buf, "screen", json.RawMessage(`{"rev":0,"lines":null}`)) // must not panic
 }
 
+// The note about images goes beside the screen's text, not into it.
+func TestScreenNotesImages(t *testing.T) {
+	for raw, want := range map[string]string{
+		`{"rev":1,"lines":["x"],"images":2}`: "2 images on screen are not in this text; see them with: ntrecord ctl shot",
+		`{"rev":1,"lines":["x"],"images":1}`: "1 image on screen is not in this text; see it with: ntrecord ctl shot",
+		`{"rev":1,"lines":["x"]}`:            "",
+	} {
+		var out, notes bytes.Buffer
+		printResult(&out, "screen", json.RawMessage(raw))
+		noteImages(&notes, json.RawMessage(raw))
+		if out.String() != "x\n" || strings.TrimSpace(notes.String()) != want {
+			t.Errorf("%s: printed %q, noted %q, want note %q", raw, out.String(), notes.String(), want)
+		}
+	}
+}
+
 func TestCtlRevAndFrames(t *testing.T) {
 	m, err := buildRequest("screen", []string{"--rev", "4", "--cells"})
 	if err != nil || m["rev"] != 4 || m["cells"] != true {

@@ -154,7 +154,7 @@ subscribing after the program has exited gets the exit at once.
 | Op | Arguments | Result |
 |---|---|---|
 | `hello` | | `protocol`, `ntrecord` (the server's version: a session can outlive an upgrade), `session`, `program`, `cols`, `rows`, `started`, `interactive` |
-| `screen` | `rev` (a past revision), `scope` (`Screen`\|`Line`, the cursor's row; not with `region`), `region` {`row`,`col`,`rows`,`cols`} (the whole rectangle inside the screen, else `bad_request`), `cells` | `rev`, `lines`, `runs` (with `cells`: {`col`,`len`,`text`,`style` {`fg`,`bg`,`bold`,...}}, colors as in keyframes), `cursor` {`row`,`col`,`visible`}, `title`, `alt_screen`, `cols`, `rows` |
+| `screen` | `rev` (a past revision), `scope` (`Screen`\|`Line`, the cursor's row; not with `region`), `region` {`row`,`col`,`rows`,`cols`} (the whole rectangle inside the screen, else `bad_request`), `cells` | `rev`, `lines`, `runs` (with `cells`: {`col`,`len`,`text`,`style` {`fg`,`bg`,`bold`,...}}, colors as in keyframes), `cursor` {`row`,`col`,`visible`}, `title`, `alt_screen`, `cols`, `rows`, `images` (how many Kitty images are on screen now, when there are any; not with a past `rev`) |
 | `diff` | `since` | `rev`, `changed` {line index: text}; `full` if `since` is no longer kept: `changed` then holds every row |
 | `shot` | `path` | `path` of a PNG of the current frame, Kitty images included (default: `<dir>/shots/`) |
 | `images` | | `images`: Kitty placements (`id`, `row`, `col`, `rows`, `cols`, `pixel_width`, `pixel_height`, `hash`, and `virtual` for Unicode-placeholder images, bounded by the cells showing them); `[]` when there are none |
@@ -226,6 +226,10 @@ outputs, so an exported tape's waits match on replay. With `cells`, their runs
 carry `"image": <id>` (default style), and `images` lists each one as
 `virtual`. A placeholder naming an image that doesn't exist shows nothing and
 reads as a plain blank, with no id. Screenshots show the pixels.
+
+An app that draws its page as an image therefore looks blank as text. `screen`
+counts the images on screen in `images`, `ctl screen` mentions them on stderr
+(stdout has the text alone), and a `wait` that fails says so after the last screen.
 
 ## Keyframes
 

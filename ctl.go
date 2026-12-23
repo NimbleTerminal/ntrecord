@@ -505,6 +505,9 @@ func ctlCommand(args []string, stdout, stderr io.Writer) error {
 		}
 	} else if err == nil {
 		printResult(stdout, op, result)
+		if op == "screen" {
+			noteImages(stderr, result)
+		}
 	}
 	return ctlError(err)
 }
@@ -541,6 +544,16 @@ func responseError(e *live.Error) error {
 		return &codedError{code: 2, err: err}
 	}
 	return err
+}
+
+// noteImages says that a screen just printed as text also shows images: an app
+// that draws itself as one otherwise looks blank.
+func noteImages(w io.Writer, screen json.RawMessage) {
+	var res live.ScreenResult
+	json.Unmarshal(screen, &res)
+	if note := live.ImagesNote(res.Images); note != "" {
+		fmt.Fprintln(w, note)
+	}
 }
 
 // printResult shows a result for a person: the screen as text, paths as
