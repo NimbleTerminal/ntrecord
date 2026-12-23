@@ -33,9 +33,10 @@ ntrecord live [--socket PATH] [--info PATH] [--dir DIR] [--cols N] [--rows N]
   clients can still read the last screen and the exit, and a `wait --exit`
   already waiting gets its answer. `--linger forever` serves until a `stop`;
   `--exit-with-program` (`--linger 0`, implied by `--interactive`) stops as soon
-  as the program exits. Lingering keeps a session started in the background
-  (by an agent harness that waits for its background tasks, say) from running
-  on after its program is gone.
+  as the program exits. An `--interactive` session first lets a slow terminal
+  take the rest of the output, unless it is told to stop. Lingering keeps a
+  session started in the background (by an agent harness that waits for its
+  background tasks, say) from running on after its program is gone.
   A program has exited when its own process ends, even if a background job it
   left still holds the terminal; what such a job writes afterwards is dropped.
   Requests in flight when it stops still get their responses. On SIGINT/SIGTERM

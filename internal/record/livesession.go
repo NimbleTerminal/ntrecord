@@ -107,7 +107,8 @@ type Session struct {
 	output     io.Writer
 	writes     chan []byte
 	mirror     chan []byte   // output for the person's terminal; nil without one
-	mirrorDone chan struct{} // everything sent to mirror has been written
+	mirrorRest []byte        // output after mirror's, from the program's last moments; the loop's until it closes mirror
+	mirrorDone chan struct{} // the person's terminal has all the output
 
 	subMu   sync.Mutex
 	subs    map[int]chan SessionEvent
@@ -364,6 +365,34 @@ func (s *Session) forwardOutput() {
 	for b := range s.mirror {
 		_, _ = s.output.Write(b)
 	}
+	_, _ = s.output.Write(s.mirrorRest)
+}
+
+// mirrorOutput queues output for the person's terminal, waiting for room. Once
+// the program has exited there is nothing left to slow down, so what is still
+// to come is set aside: a slow terminal must not hide the exit or cut the
+// output short.
+func (s *Session) mirrorOutput(b []byte) {
+	if len(s.mirrorRest) == 0 {
+		select {
+		case s.mirror <- b:
+			return
+		case <-s.ctx.Done():
+			return
+		case <-s.prog.exit:
+		}
+	}
+	s.mirrorRest = append(s.mirrorRest, b...)
+}
+
+// WaitShown waits until the person's terminal, if there is one, has all of
+// the program's output. It gives up when the session is stopped or ctx ends.
+func (s *Session) WaitShown(ctx context.Context) {
+	select {
+	case <-s.mirrorDone:
+	case <-s.ctx.Done():
+	case <-ctx.Done():
+	}
 }
 
 // After the program has exited, output still in the PTY is processed until
@@ -519,10 +548,7 @@ func (s *Session) process(batch [][]byte) {
 	rev := s.rev
 	s.mu.Unlock()
 	if len(mirrored) > 0 {
-		select {
-		case s.mirror <- mirrored:
-		case <-s.ctx.Done():
-		}
+		s.mirrorOutput(mirrored)
 	}
 	if len(replies) > 0 {
 		select {

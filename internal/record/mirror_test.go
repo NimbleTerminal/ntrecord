@@ -2,6 +2,7 @@ package record
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strings"
 	"sync"
@@ -120,5 +121,42 @@ func TestExitSeenWithANoisyBackgroundJobLeft(t *testing.T) {
 	if s.ptyHeld { // Linux: the job still has the terminal, so Stop hangs it up
 		s.Stop(0)
 		eventually(t, 3*time.Second, func() bool { return len(sessionMembers(sid)) == 0 }, "the background job to end")
+	}
+}
+
+// A stalled terminal does not hide the program's exit, and gets the rest of
+// the output, in order, when it goes on.
+func TestExitSeenWithAStalledTerminal(t *testing.T) {
+	// A line at a time, so that they are more than the queue to the terminal holds.
+	s, term := startMirrored(t, `i=0; while [ $i -lt 100 ]; do echo line $i; i=$((i+1)); sleep 0.01; done; echo last`)
+	released := false
+	release := func() {
+		if !released {
+			released = true
+			close(term.release)
+		}
+	}
+	defer func() { release(); s.Stop(0) }()
+	select {
+	case <-s.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("the program's exit is hidden by the stalled terminal")
+	}
+	if got := screenText(t, s); !strings.Contains(got, "last") {
+		t.Fatalf("screen = %q", got)
+	}
+	release()
+	select {
+	case <-s.mirrorDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the terminal never got the rest")
+	}
+	var want strings.Builder
+	for i := range 100 {
+		fmt.Fprintf(&want, "line %d\r\n", i)
+	}
+	want.WriteString("last\r\n")
+	if got := term.text(); got != want.String() {
+		t.Fatalf("the terminal got %q", got)
 	}
 }
