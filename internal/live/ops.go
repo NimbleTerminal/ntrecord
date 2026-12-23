@@ -23,18 +23,19 @@ import (
 var inputOps = map[string]bool{"key": true, "type": true, "paste": true, "mouse": true, "resize": true}
 
 func (sv *Server) dispatch(ctx context.Context, conn int, req Request) Response {
-	revBefore := sv.s.Rev()
+	before := sv.s.Latest()
 	result, e := sv.do(ctx, req)
 	if e != nil {
 		result = nil // a refusal carries no result
 	} else if r, ok := result.(InputResult); ok {
-		r.Before = revBefore
+		r.Before = before.Rev
 		result = r
 	}
 	resp := Response{ID: req.ID, OK: e == nil, Result: result, Error: e}
-	entry := LogEntry{At: sv.s.Elapsed(), Conn: conn, Request: req, Response: resp, RevBefore: revBefore, RevAfter: sv.s.Rev()}
+	entry := LogEntry{At: sv.s.Elapsed(), Conn: conn, Request: req, Response: resp, RevBefore: before.Rev, RevAfter: sv.s.Rev()}
 	if inputOps[req.Op] && e == nil {
 		if res, se := sv.screen(ScreenArgs{}); se == nil {
+			entry.ScreenBefore = trimTrailing(before.State.Lines)
 			entry.ScreenAfter = trimTrailing(res.Lines)
 			entry.RevAfter = res.Rev
 		}

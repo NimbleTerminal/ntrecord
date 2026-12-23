@@ -214,7 +214,8 @@ that doesn't echo. Exported tapes are written 0600 too.
 session.json     session id, program, size, theme, start, end, exit, signal
 session.cast     asciicast v3: output ("o"), input ("i"), markers ("m")
 control.jsonl    every request and response: t, conn, id, op, args, ok, error,
-                 rev_before, rev_after, and screen_after for input ops
+                 rev_before, rev_after, and for input ops screen_before
+                 and screen_after
 keyframes/       NNNNNN.json and NNNNNN.ansi, periodic (--keyframe-every) and on demand
 keyframes/images/<sha256>.png   each image once
 shots/           screenshots taken without a path
@@ -256,9 +257,10 @@ a terminal of the same size (no alternate screen, no images).
 
 ## Tape export
 
-`export tape PATH` writes a VHS tape that replays an agent's session: it types
-`clear && exec <program>` into a hidden bash, turns `key`, `type` and `paste`
-into key and `Type` commands, waits after each for a line that input made
-appear, turns `wait text` into `Wait+Screen`/`Wait+Line`, `shot` into
-`Screenshot`, and leaves comments for what tapes can't express (mouse,
-`wait stable`). Human (`--interactive`) sessions aren't exported.
+`export tape PATH` writes a VHS tape that replays an agent's session: it starts
+the program from a hidden bash, on a blank screen so that no wait can match the
+launch command, turns `key`, `type` and `paste` into key and `Type` commands,
+waits after each for a line that input made appear, turns `wait text` into
+`Wait+Screen`/`Wait+Line`, `shot` into `Screenshot`, and leaves comments for
+what tapes can't express (mouse, `wait stable`). Human (`--interactive`)
+sessions aren't exported.

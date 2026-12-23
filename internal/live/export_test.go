@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -17,9 +18,9 @@ import (
 const menuScript = `printf 'menu\n'; read x; printf "chose:%s\n" "$x"; read y; printf "second:%s\n" "$y"; sleep 30`
 
 // writeSessionJSON stands in for what ntrecord live writes.
-func writeSessionJSON(t *testing.T, h *harness) {
+func writeSessionJSON(t *testing.T, h *harness, script string) {
 	t.Helper()
-	data := `{"session":"test","program":["/bin/sh","-c",` + jsonString(menuScript) + `],"cols":40,"rows":8}`
+	data := `{"session":"test","program":["/bin/sh","-c",` + jsonString(script) + `],"cols":40,"rows":8}`
 	if err := os.WriteFile(filepath.Join(h.dir, "session.json"), []byte(data), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -55,9 +56,37 @@ func lastFrame(text string) string {
 	return ""
 }
 
-func TestExportReplays(t *testing.T) {
-	h := startServer(t, menuScript, false)
-	writeSessionJSON(t, h)
+func TestExportReplays(t *testing.T) { exportAndReplay(t, menuScript) }
+
+// On a busy machine the shell is slow to start, or to clear the launch command,
+// which names the program's first text. A replay must not take that for the
+// program's output and type before the program runs.
+func TestExportReplaysWithASlowShell(t *testing.T) {
+	for slow, delay := range map[string]string{"bash": "2", "clear": "0.5"} {
+		t.Run(slow, func(t *testing.T) {
+			path, err := exec.LookPath(slow)
+			if err != nil {
+				t.Skip(err)
+			}
+			bin := t.TempDir()
+			// Some shells drop PS1 when they run a script.
+			script := "#!/bin/sh\nsleep " + delay + "\nPS1='$ '\nexport PS1\nexec " + shellQuote(path) + " \"$@\"\n"
+			if err := os.WriteFile(filepath.Join(bin, slow), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			// "true; " keeps "menu" in one piece where the typed command wraps.
+			exportAndReplay(t, "true; "+menuScript)
+		})
+	}
+}
+
+// exportAndReplay drives script, exports the session and replays the tape: it
+// must end on the screen the session ended on.
+func exportAndReplay(t *testing.T, script string) {
+	t.Helper()
+	h := startServer(t, script, false)
+	writeSessionJSON(t, h, script)
 	c := h.dial()
 	c.ok("wait", map[string]any{"text": "menu", "timeout": "5s"})
 	c.ok("type", map[string]any{"text": "alpha"})
@@ -96,6 +125,24 @@ func TestExportReplays(t *testing.T) {
 	}
 }
 
+// The wait after an input is for what that input made appear, also after the
+// first input: not for a line that was there before it.
+func TestExportWaitsForWhatTheFirstInputChanged(t *testing.T) {
+	h := startServer(t, menuScript, false)
+	writeSessionJSON(t, h, menuScript)
+	c := h.dial()
+	c.ok("wait", map[string]any{"text": "menu", "timeout": "5s"})
+	c.ok("type", map[string]any{"text": "alpha"})
+	h.sv.Close()
+	var buf bytes.Buffer
+	if err := ExportTape(h.dir, &buf); err != nil {
+		t.Fatal(err)
+	}
+	if want := "Type \"alpha\"\nWait+Screen@10s /alpha/\n"; !strings.Contains(buf.String(), want) {
+		t.Fatalf("tape lacks %q:\n%s", want, buf.String())
+	}
+}
+
 func TestExportQuotesSafely(t *testing.T) {
 	var b strings.Builder
 	writeType(&b, `a "double" 'single' `+"`back`")
@@ -116,7 +163,7 @@ func TestExportQuotesSafely(t *testing.T) {
 
 func TestExportCommentsUnsupported(t *testing.T) {
 	h := startServer(t, `sleep 30`, false)
-	writeSessionJSON(t, h)
+	writeSessionJSON(t, h, `sleep 30`)
 	c := h.dial()
 	c.call("mouse", map[string]any{"action": "click", "row": 1, "col": 1})
 	c.ok("wait", map[string]any{"stable": "100ms", "timeout": "5s"})
