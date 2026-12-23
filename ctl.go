@@ -37,8 +37,8 @@ wait timed out.
   (key, type, paste, mouse and resize take --settle D: the longest to wait
   for the screen to settle before answering; 0s answers at once)
   wait --text REGEXP [--line] [--region R,C,ROWS,COLS] [--after REV] [--timeout D]
-      (--after REV: match only text on rows that changed after REV; give the
-      "before" that key and the other input ops answer with)
+      (--after REV: match only text that appeared after REV, not old text that
+      scrolled; give the "before" that key and the other input ops answer with)
   wait --stable D [--timeout D]
   wait --status state=S,app=A,id=I,kind=K [--after REV] [--timeout D]
   wait --exit [--timeout D]

@@ -244,7 +244,7 @@ type WaitArgs struct {
 	Text    string       `json:"text,omitempty"`
 	Scope   string       `json:"scope,omitempty"`  // with text
 	Region  *Region      `json:"region,omitempty"` // with text
-	After   *uint64      `json:"after,omitempty"`  // with text or status: match only a row, or a status, that changed after this revision
+	After   *uint64      `json:"after,omitempty"`  // with text or status: match only text that appeared, or a status that changed, after this revision; any past one will do
 	Stable  Duration     `json:"stable,omitempty"`
 	Status  *StatusMatch `json:"status,omitempty"`
 	Exit    bool         `json:"exit,omitempty"`

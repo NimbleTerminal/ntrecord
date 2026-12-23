@@ -188,11 +188,13 @@ Input ops also return `before`, the revision from before the input was sent.
 `wait` returns as soon as its condition holds, including for text already on
 screen. To wait for what an input brings, and not match the screen it was sent
 to, pass that input's `before` as `after`: a match then counts only if it is on
-a row whose text changed after that revision (or, for `status`, if that status
-did). Old text doesn't match just because something else on the screen moved.
-Text redrawn identically in one step was never seen to change, so it doesn't
-match either; a revision too old to be kept rules nothing out.
- `stable` measures from the later of the last change and the wait's
+a row whose text appeared after that revision (or, for `status`, if that status
+changed after it). Old text stays old when something else on the screen changes,
+when it scrolls, and when a full-screen program redraws it a few rows away along
+with the rows around it. Text that went away and came back is new; text redrawn
+identically in one step was never seen to change, so it isn't. `after` may be
+any past revision, kept or not.
+`stable` measures from the later of the last change and the wait's
 start. A wait ends with `timeout` (the message names the pattern and quotes the
 last screen) or `exited` when the program ends first.
 

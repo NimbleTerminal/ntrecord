@@ -24,7 +24,7 @@
   `--linger forever` serves until a `stop`. `ctl` refuses flags and arguments an
   op doesn't take, takes text that starts with dashes after `--`, and gives up
   on a socket that never answers. Input ops answer with `before`, the revision
-  before the input, and `wait --after REV` matches only what changed since. A program
+  before the input, and `wait --after REV` matches only what is new since. A program
   ended by signal N reports exit 128+N and the signal's name.
 - `ntrecord ctl screen` notes on stderr when images are on screen, which its text
   can't show; `screen` counts them (`images`), and a `wait` that times out

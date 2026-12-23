@@ -4,11 +4,9 @@ import (
 	"context"
 	"fmt"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
-	"nimbleterminal.dev/ntrecord/internal/record"
 	wire "nimbleterminal.dev/ntrecord/live"
 	"nimbleterminal.dev/ntrecord/render"
 )
@@ -186,34 +184,20 @@ func (sv *Server) wait(ctx context.Context, a WaitArgs) (any, *Error) {
 }
 
 // newMatch finds a match of re in lines, which start at row top of revision
-// rev, that touches a row whose text changed after revision after. That the
-// screen changed is not enough: old text stays on it while something else
-// does, such as an echoed key or a spinner.
+// rev, that touches a row whose text is from after revision after. That the
+// screen changed is not enough: old text stays on it, or scrolls, while
+// something else changes, such as an echoed key or a spinner.
 func (sv *Server) newMatch(re *regexp.Regexp, lines []string, top int, after, rev uint64) (string, bool) {
-	hist := sv.s.Between(after, rev)
-	changed := func(row int) bool {
-		if len(hist) == 0 || hist[0].Rev > after {
-			return true // after is no longer kept: what changed is unknown
-		}
-		at := func(s record.Snapshot) string {
-			if row < len(s.State.Lines) {
-				return s.State.Lines[row]
-			}
-			return ""
-		}
-		for i := 1; i < len(hist); i++ {
-			if at(hist[i]) != at(hist[i-1]) {
-				return true
-			}
-		}
-		return false
+	snap, ok := sv.s.Snapshot(rev)
+	if !ok {
+		return "", false // long past already: the current revision is looked at next
 	}
 	text := strings.Join(lines, "\n")
 	for _, m := range re.FindAllStringIndex(text, -1) {
 		first := top + strings.Count(text[:m[0]], "\n")
 		last := first + strings.Count(text[m[0]:m[1]], "\n")
-		for row := first; row <= last; row++ {
-			if changed(row) {
+		for row := first; row <= last && row < len(snap.RowRevs); row++ {
+			if snap.RowRevs[row] > after {
 				return text[m[0]:m[1]], true
 			}
 		}
@@ -224,22 +208,14 @@ func (sv *Server) newMatch(re *regexp.Regexp, lines []string, top int, after, re
 // statusChanged reports whether st, a status at revision rev, was reported
 // or changed after revision after.
 func (sv *Server) statusChanged(st render.ProgramStatus, after, rev uint64) bool {
-	hist := sv.s.Between(after, rev)
-	if len(hist) == 0 || hist[0].Rev > after {
-		return true
-	}
-	for _, h := range hist {
-		if !slices.Contains(h.State.Statuses, st) {
-			return true
-		}
-	}
-	return false
+	snap, ok := sv.s.Snapshot(rev)
+	return ok && snap.StatusRevs[st.ID] > after
 }
 
 func describe(a WaitArgs) string {
 	switch {
 	case a.Text != "" && a.After != nil:
-		return fmt.Sprintf("/%s/ on a row that changed after rev %d", a.Text, *a.After)
+		return fmt.Sprintf("/%s/ to appear after rev %d", a.Text, *a.After)
 	case a.Text != "":
 		return "/" + a.Text + "/"
 	case a.Stable > 0:

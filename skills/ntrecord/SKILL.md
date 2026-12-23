@@ -172,6 +172,7 @@ ntrecord ctl --info /tmp/s.json stop
 - `wait --text` also matches what is already on screen. After an input that
   should bring the same text back, pass the `before` it printed:
   `key Enter` prints `{"rev":9,"before":7}`, then `wait --text Ready --after 7`.
+  Old text that only scrolled doesn't match, and REV can be as old as you like.
 - `screen --cells` adds style runs; `diff REV` lists lines changed since a revision
   (every visible change bumps `rev`; `full` means REV is too old and all lines are listed); `screen --rev N` shows revision N as it
   was; `events --frames` streams every revision's screen. Kitty images read as
