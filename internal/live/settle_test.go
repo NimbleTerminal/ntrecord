@@ -1,13 +1,36 @@
 package live
 
 import (
+	"fmt"
 	"testing"
 	"time"
 )
 
-// spinner redraws every 20ms, so the screen never settles and each input op
-// waits as long as its settle limit allows.
-const spinner = `i=0; while :; do i=$((i+1)); printf '\r%d ' $i; sleep 0.02; done`
+// startBusyServer serves a session whose screen changes every few milliseconds,
+// so it never settles and each input op waits as long as its settle limit
+// allows. The changes are input the terminal echoes, sent from here: a script
+// that starts a sleep for each redraw leaves gaps on a slow machine that are
+// long enough to count as settled.
+func startBusyServer(t *testing.T, opt ServerOptions) *harness {
+	t.Helper()
+	h := startServerWith(t, `cat`, false, opt)
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	t.Cleanup(func() { close(stop); <-stopped })
+	go func() {
+		defer close(stopped)
+		tick := time.NewTicker(5 * time.Millisecond)
+		defer tick.Stop()
+		for i := 0; ; i++ {
+			select {
+			case <-stop:
+				return
+			case <-tick.C:
+				h.s.Send(fmt.Appendf(nil, "%d\r", i))
+			}
+		}
+	}()
+	return h
+}
 
 func elapsed(f func()) time.Duration {
 	start := time.Now()
@@ -16,7 +39,7 @@ func elapsed(f func()) time.Duration {
 }
 
 func TestSettleLimitPerRequest(t *testing.T) {
-	h := startServer(t, spinner, false)
+	h := startBusyServer(t, ServerOptions{})
 	c := h.dial()
 	if d := elapsed(func() { c.ok("key", map[string]any{"keys": []string{"x"}, "settle": "0s"}) }); d > 200*time.Millisecond {
 		t.Errorf("settle 0s took %v", d)
@@ -42,7 +65,7 @@ func TestSettleLimitPerRequest(t *testing.T) {
 
 func TestSettleServerDefault(t *testing.T) {
 	zero := time.Duration(0)
-	h := startServerWith(t, spinner, false, ServerOptions{Settle: &zero})
+	h := startBusyServer(t, ServerOptions{Settle: &zero})
 	if d := elapsed(func() { h.dial().ok("key", map[string]any{"keys": []string{"x"}}) }); d > 200*time.Millisecond {
 		t.Errorf("a server default of 0 still waited %v", d)
 	}

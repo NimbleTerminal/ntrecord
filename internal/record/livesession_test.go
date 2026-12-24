@@ -153,22 +153,21 @@ func TestSessionFloodKeepsDraining(t *testing.T) {
 }
 
 func TestSessionSlowSubscriberDropped(t *testing.T) {
-	s, _ := startTestSession(t, `i=0; while [ $i -lt 300 ]; do printf "\r%d" $i; i=$((i+1)); sleep 0.002; done; sleep 10`)
+	s, _ := startTestSession(t, `i=0; while :; do printf "\r%d" $i; i=$((i+1)); sleep 0.002; done`)
 	ch, cancel := s.Subscribe()
 	defer cancel()
-	time.Sleep(3 * time.Second) // never read: more rev events than the buffer holds
-	closed := false
-	for !closed {
-		select {
-		case _, ok := <-ch:
-			closed = !ok
-		case <-time.After(time.Second):
+	// Never read, while more changes come than the buffer holds.
+	eventually(t, 20*time.Second, func() bool { return s.Rev() > 2*subscriberBuffer }, "more changes than a subscriber may fall behind")
+	for n := 0; ; n++ {
+		if _, ok := <-ch; !ok {
+			break
+		}
+		if n == subscriberBuffer {
 			t.Fatal("slow subscriber was not dropped")
 		}
 	}
-	if !strings.Contains(screenText(t, s), "29") {
-		t.Fatal("session stopped making progress")
-	}
+	rev := s.Rev()
+	eventually(t, 5*time.Second, func() bool { return s.Rev() > rev }, "a change after the subscriber was dropped")
 }
 
 func TestSessionViewDuringAndAfterStop(t *testing.T) {
