@@ -52,6 +52,7 @@ type Server struct {
 	connMu   sync.Mutex
 	conns    map[net.Conn]struct{}
 	nextConn int
+	closing  bool // Close has begun, so Serve must not start
 	wg       sync.WaitGroup
 
 	stopOnce, closeOnce sync.Once
@@ -97,7 +98,13 @@ func Listen(socketPath string, s *record.Session, dir string, opt ServerOptions)
 // Serve accepts connections until ctx ends, a client sends stop, or (with
 // ExitWithProgram) Linger after the program exits. Then it closes the server.
 func (sv *Server) Serve(ctx context.Context) error {
+	sv.connMu.Lock()
+	if sv.closing {
+		sv.connMu.Unlock()
+		return nil
+	}
 	sv.wg.Add(1) // the accept loop: connections are added while it holds a count
+	sv.connMu.Unlock()
 	go func() {
 		defer sv.wg.Done()
 		for {
@@ -155,6 +162,9 @@ func (sv *Server) Serve(ctx context.Context) error {
 func (sv *Server) Close() error {
 	var err error
 	sv.closeOnce.Do(func() {
+		sv.connMu.Lock()
+		sv.closing = true // from here on nothing starts that wg.Wait could miss
+		sv.connMu.Unlock()
 		sv.cancel() // waits and streams end; idle connections close
 		err = sv.ln.Close()
 		if fi, e := os.Lstat(sv.socket); e == nil && os.SameFile(fi, sv.sockInfo) {

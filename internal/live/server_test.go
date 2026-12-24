@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -60,6 +61,36 @@ func startServerWith(t *testing.T, script string, interactive bool, opt ServerOp
 	go sv.Serve(ctx)
 	t.Cleanup(func() { sv.Close(); s.Stop(0) })
 	return &harness{t: t, sv: sv, s: s, socket: sock, dir: dir}
+}
+
+// Close may come from another goroutine while Serve is starting (the race
+// detector is what notices if the two are not ordered). Whichever is first,
+// Serve returns and the socket is gone.
+func TestCloseWhileServeStarts(t *testing.T) {
+	h := startServer(t, `sleep 30`, false)
+	for i := range 50 {
+		sock := fmt.Sprintf("%s.%d", h.socket, i)
+		sv, err := Listen(sock, h.s, t.TempDir(), ServerOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		served := make(chan error, 1)
+		go func() { served <- sv.Serve(context.Background()) }()
+		if err := sv.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+		select {
+		case err := <-served:
+			if err != nil {
+				t.Fatalf("Serve: %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("Serve did not return after Close")
+		}
+		if _, err := os.Lstat(sock); !os.IsNotExist(err) {
+			t.Fatalf("the socket is still there: %v", err)
+		}
+	}
 }
 
 type client struct {
