@@ -30,7 +30,9 @@
   can't show; `screen` counts them (`images`), and a `wait` that times out
   mentions them.
 - Tapes: `Wait+Region ROW,COL[,ROWS[,COLS]] /regex/` waits for text in one part
-  of the screen. Exported tapes use it for a `wait --region`.
+  of the screen, and `new` before a pattern (`Wait+Screen new /regex/`) leaves out
+  text from before the last input. Exported tapes use `Wait+Region` for a
+  `wait --region`.
 - `render`: `Cells`, `Cursor`, `Title`, `AltScreen`, `Placements`,
   `PlacementImage`, `VisibleState`, `VisibleHash`, `Mouse`, `Resize`, `ScrollbackLen` and `Scrollback`.
 - `asciicast`: `Writer.Input`, `Writer.Marker` and `Writer.Resize`.

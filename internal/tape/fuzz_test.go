@@ -19,6 +19,7 @@ func FuzzParse(f *testing.F) {
 	f.Add("Source cycle.tape\n")
 	f.Add("Wait+Status idle app=my_app id=\n")
 	f.Add("Wait+Region 0,0\nWait+Region 3,4,0,5 /a\\/b/\n")
+	f.Add("Wait new=0\nEnter\nType 'x'\nWait+Screen@1s new /a/\nWait+Region 0,0 new=2 /b/\n")
 
 	sources := map[string]string{
 		"sub.tape":   "Set TypingSpeed 10ms\nType 'from source'\nEnter\n",
@@ -73,7 +74,14 @@ func FuzzParse(f *testing.F) {
 				t.Fatalf("invalid env %q=%q", k, v)
 			}
 		}
+		inputs := 0
 		for i, a := range parsed.Actions {
+			if a.IsInput() {
+				inputs++
+			}
+			if a.Since < 0 || a.Since > inputs || a.New && (a.Command != "Wait" || a.Scope == "Status") || !a.New && a.Since != 0 {
+				t.Fatalf("action %d: new=%v since %d of %d inputs: %+v", i, a.New, a.Since, inputs, a)
+			}
 			if a.Command == "" {
 				t.Fatalf("action %d has empty Command", i)
 			}

@@ -1,7 +1,9 @@
 package record
 
 import (
+	"regexp"
 	"slices"
+	"strings"
 
 	"nimbleterminal.dev/ntrecord/render"
 )
@@ -58,6 +60,25 @@ func redrawnShift(prev, cur []string) int {
 		}
 	}
 	return best
+}
+
+// NewMatch finds a match of re in lines, which start at row top of a screen
+// whose rows have the text of revisions revs, that touches a row whose text is
+// from after revision after. That the screen changed is not enough: old text
+// stays on it, or scrolls, while something else changes, such as an echoed key
+// or a spinner.
+func NewMatch(re *regexp.Regexp, lines []string, top int, revs []uint64, after uint64) (string, bool) {
+	text := strings.Join(lines, "\n")
+	for _, m := range re.FindAllStringIndex(text, -1) {
+		first := top + strings.Count(text[:m[0]], "\n")
+		last := first + strings.Count(text[m[0]:m[1]], "\n")
+		for row := first; row <= last && row < len(revs); row++ {
+			if revs[row] > after {
+				return text[m[0]:m[1]], true
+			}
+		}
+	}
+	return "", false
 }
 
 // statusRevs says, by id, which revision each program status is from: rev, if

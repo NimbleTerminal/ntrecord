@@ -90,6 +90,9 @@ Full command and setting tables: `docs/tapes.md` in the repo
   elsewhere. The pattern is a Go regex against *rendered cells*, not raw bytes.
 - Typed text is echoed, so a loose pattern can match your own input. Use a
   pattern the *output* produces, not the command line.
+- Running the same thing twice? `Wait+Screen new /re/` (also `Line`, `Region`)
+  matches only text that appeared since the last input command; `new=2` since
+  before the one before it.
 - Bare `Wait` expects a prompt ending `$`, `>` or `#`. For other prompts:
   `Set WaitPattern /%$/`. Default timeout 15s: `Wait+Screen@90s` or
   `Set WaitTimeout 90s` for slow commands.

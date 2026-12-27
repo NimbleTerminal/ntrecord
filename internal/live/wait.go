@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"nimbleterminal.dev/ntrecord/internal/record"
 	wire "nimbleterminal.dev/ntrecord/live"
 	"nimbleterminal.dev/ntrecord/render"
 )
@@ -184,25 +185,13 @@ func (sv *Server) wait(ctx context.Context, a WaitArgs) (any, *Error) {
 }
 
 // newMatch finds a match of re in lines, which start at row top of revision
-// rev, that touches a row whose text is from after revision after. That the
-// screen changed is not enough: old text stays on it, or scrolls, while
-// something else changes, such as an echoed key or a spinner.
+// rev, whose text is from after revision after.
 func (sv *Server) newMatch(re *regexp.Regexp, lines []string, top int, after, rev uint64) (string, bool) {
 	snap, ok := sv.s.Snapshot(rev)
 	if !ok {
 		return "", false // long past already: the current revision is looked at next
 	}
-	text := strings.Join(lines, "\n")
-	for _, m := range re.FindAllStringIndex(text, -1) {
-		first := top + strings.Count(text[:m[0]], "\n")
-		last := first + strings.Count(text[m[0]:m[1]], "\n")
-		for row := first; row <= last && row < len(snap.RowRevs); row++ {
-			if snap.RowRevs[row] > after {
-				return text[m[0]:m[1]], true
-			}
-		}
-	}
-	return "", false
+	return record.NewMatch(re, lines, top, snap.RowRevs, after)
 }
 
 // statusChanged reports whether st, a status at revision rev, was reported

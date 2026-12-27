@@ -92,6 +92,8 @@ type Action struct {
 	Scope         string
 	Status        StatusCondition
 	Region        Region // with scope Region
+	New           bool   // a text wait: only text that appeared since
+	Since         int    // before this many input commands back (0: since the wait began)
 	Line, Column  int
 	Source        string
 }
@@ -108,6 +110,7 @@ type Tape struct {
 type parser struct {
 	tape       *Tape
 	started    bool
+	inputs     int // input commands so far
 	speed      time.Duration
 	stack      map[string]bool
 	bytes      int
@@ -352,6 +355,14 @@ func (p *parser) read(r io.Reader, name string, sourced bool) error {
 			if a.Duration <= 0 {
 				return fail(fmt.Errorf("Wait timeout must be positive"))
 			}
+			if !s.end() && s.peek().line == t.line && s.peek().kind == 'w' {
+				if a.Since, a.New, err = parseNew(s.peek().text, p.inputs); err != nil {
+					return fail(fmt.Errorf("%s %w", head, err))
+				}
+				if a.New {
+					s.pop()
+				}
+			}
 			if !s.end() && s.peek().kind == 'r' {
 				a.Text = s.pop().text
 			}
@@ -384,6 +395,9 @@ func (p *parser) read(r io.Reader, name string, sourced bool) error {
 		}
 
 		p.started = true
+		if a.IsInput() {
+			p.inputs++
+		}
 		p.tape.Actions = append(p.tape.Actions, a)
 	}
 	return nil

@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -310,21 +311,21 @@ func Run(parent context.Context, opts Options) error {
 		}
 	}()
 	var waitRE *regexp.Regexp
+	var waitAfter uint64 // with New: only text from after this revision
 	var statusWaits []tape.Action
+	var age *screenAge // only for a tape that waits for new text
 	if opts.Tape != nil {
 		for _, a := range opts.Tape.Actions {
 			if a.Command == "Wait" && a.Scope == "Status" {
 				statusWaits = append(statusWaits, a)
 			}
 		}
-	}
-	waitText := func(a tape.Action) (string, error) {
-		if a.Scope != "Region" {
-			return r.Text(a.Scope)
+		if waitsForNew(opts.Tape.Actions) {
+			age = &screenAge{}
+			if err := age.update(r); err != nil {
+				runErr, finished = err, true
+			}
 		}
-		g := a.Region
-		lines, _, err := r.Cells(g.Row, g.Col, g.Rows, g.Cols)
-		return strings.Join(lines, "\n"), err
 	}
 	checkWait := func() {
 		if pending == nil {
@@ -339,9 +340,14 @@ func Run(parent context.Context, opts Options) error {
 					break
 				}
 			}
+		} else if pending.action.New {
+			var lines []string
+			var top int
+			lines, top, err = waitLines(r, pending.action)
+			_, matched = NewMatch(waitRE, lines, top, age.revs, waitAfter)
 		} else {
 			var text string
-			text, err = waitText(pending.action)
+			text, err = waitText(r, pending.action)
 			matched = waitRE.MatchString(text)
 		}
 		if err != nil || matched {
@@ -504,6 +510,9 @@ func Run(parent context.Context, opts Options) error {
 					if reply := r.TakeReplies(); len(reply) > 0 {
 						err = errors.Join(err, enqueue(writeRequest{data: reply}))
 					}
+					if age != nil {
+						err = errors.Join(err, age.update(r))
+					}
 					if forward != nil {
 						select {
 						case forward <- o.data:
@@ -599,10 +608,18 @@ func Run(parent context.Context, opts Options) error {
 				if visible {
 					actionErr = encoder.Text(r)
 				}
+			case "Input":
+				age.inputs = append(age.inputs, age.rev)
 			case "Wait":
 				if a.Scope == "Region" && !a.Region.Fits(r.Cols, r.Rows) {
 					c.ack <- fmt.Errorf("Wait+Region %s is outside the %dx%d screen", a.Region, r.Cols, r.Rows)
 					continue
+				}
+				if a.New {
+					waitAfter = age.rev
+					if a.Since > 0 {
+						waitAfter = age.inputs[len(age.inputs)-a.Since]
+					}
 				}
 				pending = &c
 				if a.Scope != "Status" {
@@ -647,7 +664,7 @@ func Run(parent context.Context, opts Options) error {
 				waitDeadline = nil
 				continue
 			}
-			text, _ := waitText(pending.action)
+			text, _ := waitText(r, pending.action)
 			if len(text) > 500 {
 				text = text[len(text)-500:]
 			}
@@ -655,7 +672,11 @@ func Run(parent context.Context, opts Options) error {
 			if scope == "Region" {
 				scope += " " + pending.action.Region.String()
 			}
-			pending.ack <- fmt.Errorf("Wait+%s timed out after %s waiting for /%s/; last text: %q", scope, pending.action.Duration, pending.action.Text, text)
+			what := "/" + pending.action.Text + "/"
+			if pending.action.New {
+				what = "new " + what
+			}
+			pending.ack <- fmt.Errorf("Wait+%s timed out after %s waiting for %s; last text: %q", scope, pending.action.Duration, what, text)
 			pending = nil
 			waitDeadline = nil
 
@@ -738,6 +759,12 @@ func warnUncapturedOutput(r *render.Renderer, at time.Duration, last *image.RGBA
 	}
 }
 
+// waitsForNew reports whether a tape has a wait for new text, which is what
+// its screen's changes and inputs are followed for.
+func waitsForNew(actions []tape.Action) bool {
+	return slices.ContainsFunc(actions, func(a tape.Action) bool { return a.New })
+}
+
 func play(ctx context.Context, actions []tape.Action, events chan<- event, virtual bool) error {
 	control := func(a tape.Action) error {
 		c := control{action: a, ack: make(chan error, 1)}
@@ -773,12 +800,18 @@ func play(ctx context.Context, actions []tape.Action, events chan<- event, virtu
 	}
 	started := false
 	clipboard := ""
+	marksInputs := waitsForNew(actions)
 	for _, a := range actions {
 		if !started && a.Command != "Hide" && a.Command != "Show" {
 			if err := wait(100 * time.Millisecond); err != nil {
 				return a.Error(err)
 			}
 			started = true
+		}
+		if marksInputs && a.IsInput() {
+			if err := control(tape.Action{Command: "Input"}); err != nil {
+				return a.Error(err)
+			}
 		}
 		var err error
 		switch a.Command {
