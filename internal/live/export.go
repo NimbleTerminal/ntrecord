@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"nimbleterminal.dev/ntrecord/internal/tape"
 )
 
 type exportLine struct {
@@ -94,11 +96,18 @@ func ExportTape(dir string, w io.Writer) error {
 			case strings.ContainsAny(a.Text, "\r\n"):
 				fmt.Fprintf(&b, "# wait /%s/ (spans lines; no tape equivalent)\n", strings.NewReplacer("\r", `\r`, "\n", `\n`).Replace(a.Text))
 			case a.Text != "":
-				cmd := "Wait+Screen"
+				cmd, region := "Wait+Screen", ""
 				if a.Scope == "Line" {
 					cmd = "Wait+Line"
+				} else if a.Region != nil {
+					g := tape.Region(*a.Region)
+					if !g.Fits(sess.Cols, sess.Rows) { // the session was resized
+						fmt.Fprintf(&b, "# wait /%s/ in region %s (outside the tape's %dx%d screen)\n", a.Text, g, sess.Cols, sess.Rows)
+						continue
+					}
+					cmd, region = "Wait+Region", " "+g.String()
 				}
-				fmt.Fprintf(&b, "%s@%s /%s/\n", cmd, tapeTimeout(a.Timeout), escapeSlash(a.Text))
+				fmt.Fprintf(&b, "%s@%s%s /%s/\n", cmd, tapeTimeout(a.Timeout), region, escapeSlash(a.Text))
 				show(true)
 			case a.Stable > 0:
 				fmt.Fprintf(&b, "# wait stable %s (no tape equivalent)\n", time.Duration(a.Stable))

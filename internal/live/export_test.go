@@ -95,6 +95,13 @@ func exportAndReplay(t *testing.T, script string) {
 	c.ok("type", map[string]any{"text": `be"ta`})
 	c.ok("key", map[string]any{"keys": []string{"Enter"}})
 	c.ok("wait", map[string]any{"text": "second", "timeout": "5s"})
+	replayMatches(t, h, c)
+}
+
+// replayMatches exports the session that c drives and replays the tape: it must
+// end on the screen the session is on now.
+func replayMatches(t *testing.T, h *harness, c *client) {
+	t.Helper()
 	var want []string
 	for _, l := range c.ok("screen", nil)["lines"].([]any) {
 		want = append(want, l.(string))
@@ -122,6 +129,24 @@ func exportAndReplay(t *testing.T, script string) {
 	}
 	if g, w := lastFrame(string(got)), strings.TrimSpace(strings.Join(want, "\n")); g != w {
 		t.Fatalf("replay ends on:\n%s\nthe session ended on:\n%s\ntape:\n%s", g, w, buf.String())
+	}
+}
+
+// A wait on part of the screen stays one: the same text elsewhere must not end
+// it early, and ^ and $ are the region's edges.
+func TestExportReplaysRegionWaits(t *testing.T) {
+	script := `printf 'ready soon\n'; sleep 1; printf '\033[6;1H| ready |\n'; read x; printf 'got:%s' "$x"; sleep 30`
+	for name, text := range map[string]string{"text also elsewhere": "ready", "anchored": "^ready$"} {
+		t.Run(name, func(t *testing.T) {
+			h := startServer(t, script, false)
+			writeSessionJSON(t, h, script)
+			c := h.dial()
+			c.ok("wait", map[string]any{"text": text, "region": map[string]any{"row": 5, "col": 2, "rows": 1, "cols": 5}, "timeout": "5s"})
+			c.ok("type", map[string]any{"text": "alpha"})
+			c.ok("key", map[string]any{"keys": []string{"Enter"}})
+			c.ok("wait", map[string]any{"text": "got:alpha", "timeout": "5s"})
+			replayMatches(t, h, c)
+		})
 	}
 }
 
@@ -219,6 +244,39 @@ func TestExportAwkwardInputsParse(t *testing.T) {
 	}
 	s := buf.String()
 	for _, want := range []string{`/https:\/\/x/`, `/a\/b/`, "F7\n", "# wait /two"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("tape lacks %q:\n%s", want, s)
+		}
+	}
+}
+
+// A tape keeps the starting size, so a region that only a resized screen had
+// has no equivalent: the replay could only fail on it.
+func TestExportRegionWaitOutsideTheTapesScreen(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "session.json"), []byte(`{"program":["/bin/sh"],"cols":40,"rows":8}`), 0o644)
+	log := strings.Join([]string{
+		`{"t":0.1,"op":"resize","args":{"cols":60,"rows":20},"ok":true}`,
+		`{"t":0.2,"op":"wait","args":{"text":"low","region":{"row":7,"col":0,"rows":2}},"ok":true}`,
+		`{"t":0.3,"op":"wait","args":{"text":"wide","region":{"row":0,"col":30,"cols":11}},"ok":true}`,
+		`{"t":0.4,"op":"wait","args":{"text":"corner","region":{"row":7,"col":39,"rows":1,"cols":1}},"ok":true}`,
+		`{"t":0.5,"op":"wait","args":{"text":"a/b","region":{"row":2,"col":3}},"ok":true}`,
+	}, "\n") + "\n"
+	os.WriteFile(filepath.Join(dir, "control.jsonl"), []byte(log), 0o644)
+	var buf bytes.Buffer
+	if err := ExportTape(dir, &buf); err != nil {
+		t.Fatal(err)
+	}
+	s := buf.String()
+	if _, err := tape.Parse(strings.NewReader(s)); err != nil {
+		t.Fatalf("exported tape does not parse: %v\n%s", err, s)
+	}
+	for _, want := range []string{
+		"\n# wait /low/ in region 7,0,2 (outside the tape's 40x8 screen)\n",
+		"\n# wait /wide/ in region 0,30,0,11 (outside the tape's 40x8 screen)\n",
+		"\nWait+Region@30s 7,39,1,1 /corner/\n",
+		"\nWait+Region@30s 2,3 /a\\/b/\n",
+	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("tape lacks %q:\n%s", want, s)
 		}

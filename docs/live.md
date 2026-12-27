@@ -225,8 +225,8 @@ shots/           screenshots taken without a path
 
 Kitty images placed with Unicode placeholders (U+10EEEE cells) are pictures,
 not text: `screen`, `wait --text`, `diff`, keyframes and tape export see those
-cells as blank, and so do tape mode's `Wait+Screen`/`Wait+Line` and `.txt`
-outputs, so an exported tape's waits match on replay. With `cells`, their runs
+cells as blank, and so do tape mode's text waits and `.txt` outputs, so an
+exported tape's waits match on replay. With `cells`, their runs
 carry `"image": <id>` (default style), and `images` lists each one as
 `virtual`. A placeholder naming an image that doesn't exist shows nothing and
 reads as a plain blank, with no id. Screenshots show the pixels.
@@ -261,6 +261,6 @@ a terminal of the same size (no alternate screen, no images).
 the program from a hidden bash, on a blank screen so that no wait can match the
 launch command, turns `key`, `type` and `paste` into key and `Type` commands,
 waits after each for a line that input made appear, turns `wait text` into
-`Wait+Screen`/`Wait+Line`, `shot` into `Screenshot`, and leaves comments for
-what tapes can't express (mouse, `wait stable`). Human (`--interactive`)
-sessions aren't exported.
+`Wait+Screen`, `Wait+Line` or `Wait+Region`, `shot` into `Screenshot`, and leaves
+comments for what tapes can't express (mouse, `wait stable`, a region outside the
+starting size). Human (`--interactive`) sessions aren't exported.
