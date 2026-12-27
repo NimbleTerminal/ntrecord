@@ -138,6 +138,7 @@ func TestExportReplaysRegionWaits(t *testing.T) {
 	script := `printf 'ready soon\n'; sleep 1; printf '\033[6;1H| ready |\n'; read x; printf 'got:%s' "$x"; sleep 30`
 	for name, text := range map[string]string{"text also elsewhere": "ready", "anchored": "^ready$"} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			h := startServer(t, script, false)
 			writeSessionJSON(t, h, script)
 			c := h.dial()
@@ -145,6 +146,43 @@ func TestExportReplaysRegionWaits(t *testing.T) {
 			c.ok("type", map[string]any{"text": "alpha"})
 			c.ok("key", map[string]any{"keys": []string{"Enter"}})
 			c.ok("wait", map[string]any{"text": "got:alpha", "timeout": "5s"})
+			replayMatches(t, h, c)
+		})
+	}
+}
+
+// A wait --after does not match the text that was there before, in the replay
+// either: not when it stays on the screen, and not when it goes away and comes
+// back in the same place.
+func TestExportReplaysWaitsAfter(t *testing.T) {
+	answer := `read b; printf 'got %s' "$b"; sleep 30`
+	enter := func(c *client) any {
+		c.ok("type", map[string]any{"text": "one"})
+		return c.ok("key", map[string]any{"keys": []string{"Enter"}})["before"]
+	}
+	for _, tc := range []struct {
+		name, script string
+		input        func(c *client) any // returns the revision to wait after
+	}{
+		{"printed again", `echo Ready; read a; sleep 1; echo "step $a"; echo Ready; ` + answer, enter},
+		{"redrawn in place", `echo Ready; read a; sleep 1; printf '\033[2J\033[HBusy\n'; sleep 0.3; printf '\033[2J\033[HReady\n'; ` + answer, enter},
+		{"an input of two tape commands", `echo Ready; read a; sleep 1; echo "step $a"; echo Ready; ` + answer, func(c *client) any {
+			return c.ok("type", map[string]any{"text": "one\n"})["before"]
+		}},
+		{"no input in between", `echo Ready; sleep 1; echo Ready; ` + answer, func(c *client) any {
+			return c.ok("wait", map[string]any{"text": "Ready"})["rev"]
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := startServer(t, tc.script, false)
+			writeSessionJSON(t, h, tc.script)
+			c := h.dial()
+			c.ok("wait", map[string]any{"text": "Ready", "timeout": "5s"})
+			c.ok("wait", map[string]any{"text": "Ready", "after": tc.input(c), "timeout": "5s"})
+			c.ok("type", map[string]any{"text": "two"})
+			c.ok("key", map[string]any{"keys": []string{"Enter"}})
+			c.ok("wait", map[string]any{"text": "got two", "timeout": "5s"})
 			replayMatches(t, h, c)
 		})
 	}
@@ -280,5 +318,67 @@ func TestExportRegionWaitOutsideTheTapesScreen(t *testing.T) {
 		if !strings.Contains(s, want) {
 			t.Errorf("tape lacks %q:\n%s", want, s)
 		}
+	}
+}
+
+// A tape has no revisions, so new counts back over the tape's own input
+// commands to the one the wait's revision is from before.
+func TestExportWaitAfterRevisions(t *testing.T) {
+	for _, tc := range []struct{ name, log, want string }{
+		{"the input's before",
+			`{"op":"key","args":{"keys":["Enter"]},"ok":true,"rev_before":3,"rev_after":5}`,
+			`{"text":"x","after":3}` + "\tWait+Screen@30s new /x/"},
+		{"an input of several commands",
+			`{"op":"key","args":{"keys":["Down","Down","Enter"]},"ok":true,"rev_before":3,"rev_after":5}`,
+			`{"text":"x","after":3,"scope":"Line"}` + "\tWait+Line@30s new=3 /x/"},
+		{"a paste of two lines",
+			`{"op":"paste","args":{"text":"a\nb"},"ok":true,"rev_before":3,"rev_after":5}`,
+			`{"text":"x","after":3}` + "\tWait+Screen@30s new=3 /x/"},
+		{"an earlier input",
+			`{"op":"type","args":{"text":"a"},"ok":true,"rev_before":3,"rev_after":4}
+{"op":"key","args":{"keys":["Enter"]},"ok":true,"rev_before":4,"rev_after":5}`,
+			`{"text":"x","after":3,"region":{"row":1,"col":2}}` + "\tWait+Region@30s 1,2 new=2 /x/"},
+		{"an input that changed nothing yet",
+			`{"op":"wait","args":{"text":"y"},"ok":true,"rev_before":2,"rev_after":3}
+{"op":"key","args":{"keys":["Enter"]},"ok":true,"rev_before":3,"rev_after":3}`,
+			`{"text":"x","after":3}` + "\tWait+Screen@30s new /x/"},
+		{"a refused input does not count",
+			`{"op":"key","args":{"keys":["Enter"]},"ok":true,"rev_before":3,"rev_after":5}
+{"op":"key","args":{"keys":["Nope"]},"ok":false,"rev_before":5,"rev_after":5}`,
+			`{"text":"x","after":3}` + "\tWait+Screen@30s new /x/"},
+		{"an earlier wait's revision",
+			`{"op":"key","args":{"keys":["Enter"]},"ok":true,"rev_before":1,"rev_after":2}
+{"op":"wait","args":{"text":"y"},"ok":true,"rev_before":2,"rev_after":4}`,
+			`{"text":"x","after":4}` + "\tWait+Screen@30s new=0 /x/"},
+		{"an earlier wait's revision, then an input",
+			`{"op":"wait","args":{"text":"y"},"ok":true,"rev_before":2,"rev_after":4}
+{"op":"key","args":{"keys":["Enter"]},"ok":true,"rev_before":6,"rev_after":7}`,
+			`{"text":"x","after":4}` + "\tWait+Screen@30s new /x/"},
+		// Everything is new since the blank screen the replay starts on too.
+		{"the blank screen",
+			`{"op":"hello","ok":true,"rev_before":0,"rev_after":0}`,
+			`{"text":"x","after":0}` + "\tWait+Screen@30s /x/"},
+		// Nothing would bring new text to the replay, which leaves these out.
+		{"an input tapes don't have",
+			`{"op":"mouse","args":{"action":"click","row":1,"col":1},"ok":true,"rev_before":3,"rev_after":5}`,
+			`{"text":"x","after":3}` + "\tWait+Screen@30s /x/"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args, want, _ := strings.Cut(tc.want, "\t")
+			dir := t.TempDir()
+			os.WriteFile(filepath.Join(dir, "session.json"), []byte(`{"program":["/bin/sh"],"cols":40,"rows":8}`), 0o644)
+			log := tc.log + "\n" + `{"op":"wait","args":` + args + `,"ok":true,"rev_before":8,"rev_after":9}` + "\n"
+			os.WriteFile(filepath.Join(dir, "control.jsonl"), []byte(log), 0o644)
+			var buf bytes.Buffer
+			if err := ExportTape(dir, &buf); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tape.Parse(bytes.NewReader(buf.Bytes())); err != nil {
+				t.Fatalf("exported tape does not parse: %v\n%s", err, buf.String())
+			}
+			if !strings.Contains(buf.String(), "\n"+want+"\n") {
+				t.Fatalf("tape lacks %q:\n%s", want, buf.String())
+			}
+		})
 	}
 }

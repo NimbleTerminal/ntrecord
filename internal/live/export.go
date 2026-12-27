@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +22,8 @@ type exportLine struct {
 	Op           string          `json:"op"`
 	Args         json.RawMessage `json:"args"`
 	OK           bool            `json:"ok"`
+	RevBefore    uint64          `json:"rev_before"`
+	RevAfter     uint64          `json:"rev_after"`
 	ScreenBefore []string        `json:"screen_before"`
 	ScreenAfter  []string        `json:"screen_after"`
 }
@@ -81,6 +84,14 @@ func ExportTape(dir string, w io.Writer) error {
 		shown = true
 	}
 	shots := 0
+	var ops exportOps
+	input := func(e exportLine, write func()) {
+		show(false)
+		start := b.Len()
+		write()
+		ops.typed(b.String()[start:])
+		waitForNew(&b, e)
+	}
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64*1024), 8<<20)
 	for sc.Scan() {
@@ -88,6 +99,7 @@ func ExportTape(dir string, w io.Writer) error {
 		if json.Unmarshal(sc.Bytes(), &e) != nil || !e.OK {
 			continue
 		}
+		ops.add(e)
 		switch e.Op {
 		case "wait":
 			var a WaitArgs
@@ -96,7 +108,7 @@ func ExportTape(dir string, w io.Writer) error {
 			case strings.ContainsAny(a.Text, "\r\n"):
 				fmt.Fprintf(&b, "# wait /%s/ (spans lines; no tape equivalent)\n", strings.NewReplacer("\r", `\r`, "\n", `\n`).Replace(a.Text))
 			case a.Text != "":
-				cmd, region := "Wait+Screen", ""
+				cmd, what := "Wait+Screen", ""
 				if a.Scope == "Line" {
 					cmd = "Wait+Line"
 				} else if a.Region != nil {
@@ -105,9 +117,12 @@ func ExportTape(dir string, w io.Writer) error {
 						fmt.Fprintf(&b, "# wait /%s/ in region %s (outside the tape's %dx%d screen)\n", a.Text, g, sess.Cols, sess.Rows)
 						continue
 					}
-					cmd, region = "Wait+Region", " "+g.String()
+					cmd, what = "Wait+Region", " "+g.String()
 				}
-				fmt.Fprintf(&b, "%s@%s%s /%s/\n", cmd, tapeTimeout(a.Timeout), region, escapeSlash(a.Text))
+				if a.After != nil {
+					what += ops.since(*a.After)
+				}
+				fmt.Fprintf(&b, "%s@%s%s /%s/\n", cmd, tapeTimeout(a.Timeout), what, escapeSlash(a.Text))
 				show(true)
 			case a.Stable > 0:
 				fmt.Fprintf(&b, "# wait stable %s (no tape equivalent)\n", time.Duration(a.Stable))
@@ -117,24 +132,20 @@ func ExportTape(dir string, w io.Writer) error {
 				b.WriteString("# wait status (not exported)\n")
 			}
 		case "key":
-			show(false)
 			var a KeyArgs
 			json.Unmarshal(e.Args, &a)
-			writeKeys(&b, a)
-			waitForNew(&b, e)
+			input(e, func() { writeKeys(&b, a) })
 		case "type":
-			show(false)
 			var a TypeArgs
 			json.Unmarshal(e.Args, &a)
-			writeType(&b, a.Text)
-			waitForNew(&b, e)
+			input(e, func() { writeType(&b, a.Text) })
 		case "paste":
-			show(false)
 			var a PasteArgs
 			json.Unmarshal(e.Args, &a)
-			b.WriteString("# pasted:\n")
-			writeType(&b, a.Text)
-			waitForNew(&b, e)
+			input(e, func() {
+				b.WriteString("# pasted:\n")
+				writeType(&b, a.Text)
+			})
 		case "mouse":
 			var a MouseArgs
 			json.Unmarshal(e.Args, &a)
@@ -159,6 +170,61 @@ func ExportTape(dir string, w io.Writer) error {
 	b.WriteString("Sleep 500ms\n")
 	_, err = io.WriteString(w, b.String())
 	return err
+}
+
+// exportOps is the session's ops so far, to say in a tape's terms what a
+// wait's "after" revision is. A tape has no revisions: its new=N counts back
+// over its own input commands, of which one op can make several.
+type exportOps struct {
+	ops      []exportOp
+	commands int // input commands the tape has so far
+}
+
+type exportOp struct {
+	before, after uint64
+	input         bool
+	commands      int // input commands the tape had before it
+}
+
+func (x *exportOps) add(e exportLine) {
+	x.ops = append(x.ops, exportOp{before: e.RevBefore, after: e.RevAfter, input: inputOps[e.Op], commands: x.commands})
+}
+
+// typed counts the input commands in what an op added to the tape.
+func (x *exportOps) typed(lines string) {
+	for l := range strings.Lines(lines) {
+		if !strings.HasPrefix(l, "#") {
+			x.commands++
+		}
+	}
+}
+
+// since is the " new" or " new=N" that makes a tape's wait match only what
+// appeared after revision rev, or "" when any text will do.
+func (x *exportOps) since(rev uint64) string {
+	// Usually rev is the "before" of an input op.
+	i := slices.IndexFunc(x.ops, func(o exportOp) bool { return o.input && o.before == rev })
+	if i < 0 {
+		for j, o := range x.ops {
+			if o.after <= rev {
+				i = j + 1
+			}
+		}
+		if i < 0 || rev == 0 {
+			return "" // from the blank screen on, everything is new
+		}
+	}
+	n := 0
+	if i < len(x.ops) {
+		n = x.commands - x.ops[i].commands
+	}
+	switch {
+	case n == 1:
+		return " new"
+	case n == 0 && slices.ContainsFunc(x.ops[i:], func(o exportOp) bool { return o.input }):
+		return "" // the tape leaves that input out, so nothing new will come of it
+	}
+	return fmt.Sprintf(" new=%d", n)
 }
 
 func tapeTimeout(d *Duration) string {
