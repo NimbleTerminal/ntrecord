@@ -85,7 +85,9 @@ Full command and setting tables: `docs/tapes.md` in the repo
 ## Waiting correctly (most failures are here)
 
 - `Wait+Screen /re/` matches anywhere visible; `Wait+Line /re/` only the
-  cursor line. The pattern is a Go regex against *rendered cells*, not raw bytes.
+  cursor line; `Wait+Region ROW,COL[,ROWS[,COLS]] /re/` only that part of the
+  screen (from 0; rows or columns left out reach the edge), for text that is also
+  elsewhere. The pattern is a Go regex against *rendered cells*, not raw bytes.
 - Typed text is echoed, so a loose pattern can match your own input. Use a
   pattern the *output* produces, not the command line.
 - Bare `Wait` expects a prompt ending `$`, `>` or `#`. For other prompts:
@@ -221,6 +223,7 @@ ntrecord ctl --info /tmp/s.json stop
 | --- | --- |
 | `Set … must precede actions` | Move settings/`Output`/`Env`/`Require` above the first action |
 | `Wait+Screen timed out … last text: "…"` | Fix pattern against the quoted text; raise timeout |
+| `Wait+Region … is outside the 80x24 screen` | Rows and columns count from 0; fix the region or `Columns/Rows` |
 | `.mp4 output requires ffmpeg` | `brew install ffmpeg` / `apt-get install ffmpeg`; needs `libx264` / `libvpx-vp9` |
 | `recording has no visible frames` | Tape ended while `Hide`den; add `Show` |
 | `N of M tapes invalid` | See the `file:line:col` lines above it |

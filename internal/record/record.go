@@ -318,6 +318,14 @@ func Run(parent context.Context, opts Options) error {
 			}
 		}
 	}
+	waitText := func(a tape.Action) (string, error) {
+		if a.Scope != "Region" {
+			return r.Text(a.Scope)
+		}
+		g := a.Region
+		lines, _, err := r.Cells(g.Row, g.Col, g.Rows, g.Cols)
+		return strings.Join(lines, "\n"), err
+	}
 	checkWait := func() {
 		if pending == nil {
 			return
@@ -333,7 +341,7 @@ func Run(parent context.Context, opts Options) error {
 			}
 		} else {
 			var text string
-			text, err = r.Text(pending.action.Scope)
+			text, err = waitText(pending.action)
 			matched = waitRE.MatchString(text)
 		}
 		if err != nil || matched {
@@ -592,6 +600,10 @@ func Run(parent context.Context, opts Options) error {
 					actionErr = encoder.Text(r)
 				}
 			case "Wait":
+				if a.Scope == "Region" && !a.Region.Fits(r.Cols, r.Rows) {
+					c.ack <- fmt.Errorf("Wait+Region %s is outside the %dx%d screen", a.Region, r.Cols, r.Rows)
+					continue
+				}
 				pending = &c
 				if a.Scope != "Status" {
 					waitRE = regexp.MustCompile(a.Text)
@@ -635,11 +647,15 @@ func Run(parent context.Context, opts Options) error {
 				waitDeadline = nil
 				continue
 			}
-			text, _ := r.Text(pending.action.Scope)
+			text, _ := waitText(pending.action)
 			if len(text) > 500 {
 				text = text[len(text)-500:]
 			}
-			pending.ack <- fmt.Errorf("Wait+%s timed out after %s waiting for /%s/; last text: %q", pending.action.Scope, pending.action.Duration, pending.action.Text, text)
+			scope := pending.action.Scope
+			if scope == "Region" {
+				scope += " " + pending.action.Region.String()
+			}
+			pending.ack <- fmt.Errorf("Wait+%s timed out after %s waiting for /%s/; last text: %q", scope, pending.action.Duration, pending.action.Text, text)
 			pending = nil
 			waitDeadline = nil
 

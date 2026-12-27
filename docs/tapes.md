@@ -45,6 +45,7 @@ Screenshot demo.png
 | `ScrollUp 5`, `ScrollDown@100ms 5` | Scroll the viewport. The program is not told. |
 | `Sleep 0.5`, `Sleep 500ms`, `Sleep 500 ms` | Wait while recording continues. A bare number is seconds. |
 | `Wait`, `Wait+Line /regex/`, `Wait+Screen@5s /regex/` | Wait for text on screen, with an optional scope and timeout. |
+| `Wait+Region@5s 5,0,1,40 /regex/` | Wait for text in one part of the screen: `ROW,COL[,ROWS[,COLS]]`. |
 | `Wait+Status@30s done app=build id=tests` | Wait for a matching OSC 7501 program status. |
 | `Copy "text"`, `Paste` | Use a clipboard private to the recording. Paste honors bracketed-paste mode. |
 | `Hide`, `Show` | Stop and resume recording while the program keeps running. Hidden time is cut. |
@@ -61,6 +62,8 @@ Screenshot demo.png
 ## Waiting
 
 `Wait+Line` checks the line the cursor is on. `Wait+Screen` checks everything visible. Both match a Go regular expression against the terminal's cells, so erased text and escape sequences never match by accident. With no arguments, `Wait` uses the `Line` scope, a 15 second timeout, and the pattern `[$>#]$`, which matches common shell prompts.
+
+`Wait+Region ROW,COL[,ROWS[,COLS]]` checks one rectangle of cells, for text that is also elsewhere on screen. Rows and columns count from 0, and `ROWS` or `COLS` left out or 0 reach the edge. `^` and `$` match at the region's edges: `Wait+Region 5,2,1,5 /^ready$/`. The region must be inside the screen. It is an ntrecord addition that VHS doesn't have.
 
 Use a specific pattern whenever you can. Text you type is echoed on screen, so a broad pattern can match your own input. A timeout error reports the pattern and the last text it saw.
 

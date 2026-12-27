@@ -13,11 +13,12 @@ import (
 // Source isolated to an in-memory map, checking that every accepted Tape
 // satisfies configuration and action invariants.
 func FuzzParse(f *testing.F) {
-	f.Add("Output demo.gif\nRequire sh\nEnv FOO bar\nSet Shell /bin/sh\nSet FontSize 18\nSet Cols 80\nSet Rows 24\nSet Framerate 30\nSet PlaybackSpeed 1.5\nSet LetterSpacing 1\nSet LineHeight 1.2\nSet Padding 10\nSet Margin 10\nSet MarginFill #112233\nSet BorderRadius 8\nSet WindowBar colorful\nSet WindowBarSize 30\nSet Theme Dracula\nSet CursorBlink true\nSet LoopOffset 25%\nSet TypingSpeed 20ms\nSet WaitTimeout 5s\nSet WaitPattern />$/\nHide\nType@50ms \"hello\" 'world' `literal`\nCopy \"clip\"\nPaste\nEnter 2\nCtrl+C\nCtrl+@\nAlt+Enter\nShift+Tab\nWait+Line /prompt/\nWait+Screen@2s /ready/\nWait+Status@3s blocked app=claude id=main/sub kind=permission\nScreenshot shot.png\nShow\nSleep 500ms\n")
+	f.Add("Output demo.gif\nRequire sh\nEnv FOO bar\nSet Shell /bin/sh\nSet FontSize 18\nSet Cols 80\nSet Rows 24\nSet Framerate 30\nSet PlaybackSpeed 1.5\nSet LetterSpacing 1\nSet LineHeight 1.2\nSet Padding 10\nSet Margin 10\nSet MarginFill #112233\nSet BorderRadius 8\nSet WindowBar colorful\nSet WindowBarSize 30\nSet Theme Dracula\nSet CursorBlink true\nSet LoopOffset 25%\nSet TypingSpeed 20ms\nSet WaitTimeout 5s\nSet WaitPattern />$/\nHide\nType@50ms \"hello\" 'world' `literal`\nCopy \"clip\"\nPaste\nEnter 2\nCtrl+C\nCtrl+@\nAlt+Enter\nShift+Tab\nWait+Line /prompt/\nWait+Screen@2s /ready/\nWait+Region@2s 5,0,1,40 /ready/\nWait+Status@3s blocked app=claude id=main/sub kind=permission\nScreenshot shot.png\nShow\nSleep 500ms\n")
 	f.Add("Source sub.tape\nType 'after source'\nEnter\n")
 	f.Add("Set Theme {\"background\":\"#181a20\",\"foreground\":\"#e0e4eb\",\"purple\":\"#c678dd\",\"cursorColor\":\"#ffffff\"}\nSleep 100ms\n")
 	f.Add("Source cycle.tape\n")
 	f.Add("Wait+Status idle app=my_app id=\n")
+	f.Add("Wait+Region 0,0\nWait+Region 3,4,0,5 /a\\/b/\n")
 
 	sources := map[string]string{
 		"sub.tape":   "Set TypingSpeed 10ms\nType 'from source'\nEnter\n",
@@ -87,9 +88,16 @@ func FuzzParse(f *testing.F) {
 			}
 			if a.Command == "Wait" {
 				switch a.Scope {
-				case "Line", "Screen":
+				case "Line", "Screen", "Region":
 					if _, err := regexp.Compile(a.Text); err != nil {
 						t.Fatalf("action %d has invalid Wait regex %q: %v", i, a.Text, err)
+					}
+					if a.Scope == "Region" {
+						if g, err := parseRegion(a.Region.String()); err != nil || g != a.Region {
+							t.Fatalf("Region round-trip: %+v -> %q -> %+v (%v)", a.Region, a.Region.String(), g, err)
+						}
+					} else if a.Region != (Region{}) {
+						t.Fatalf("action %d has a region with scope %q", i, a.Scope)
 					}
 				case "Status":
 					parts := strings.Fields(a.Status.String())

@@ -66,7 +66,7 @@ Wait                              # until the prompt returns
 Sleep 2s
 ```
 
-`Wait+Screen` looks at everything visible; `Wait+Line` (and plain `Wait`) looks at the line the cursor is on. The pattern is a [Go regular expression](https://pkg.go.dev/regexp/syntax). The default pattern, `[$>#]$`, matches a shell prompt, but it can also match text you typed, so use a specific pattern when it matters. If the wait times out, the error says what pattern it wanted and what was on screen.
+`Wait+Screen` looks at everything visible; `Wait+Line` (and plain `Wait`) looks at the line the cursor is on. `Wait+Region 5,0,1,40 /PASS/` looks at one part of the screen: from row 5, column 0 (both count from 0), 1 row of 40 columns. The pattern is a [Go regular expression](https://pkg.go.dev/regexp/syntax). The default pattern, `[$>#]$`, matches a shell prompt, but it can also match text you typed, so use a specific pattern when it matters. If the wait times out, the error says what pattern it wanted and what was on screen.
 
 For programs that emit OSC 7501, use structured status instead:
 

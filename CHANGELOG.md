@@ -29,6 +29,8 @@
 - `ntrecord ctl screen` notes on stderr when images are on screen, which its text
   can't show; `screen` counts them (`images`), and a `wait` that times out
   mentions them.
+- Tapes: `Wait+Region ROW,COL[,ROWS[,COLS]] /regex/` waits for text in one part
+  of the screen.
 - `render`: `Cells`, `Cursor`, `Title`, `AltScreen`, `Placements`,
   `PlacementImage`, `VisibleState`, `VisibleHash`, `Mouse`, `Resize`, `ScrollbackLen` and `Scrollback`.
 - `asciicast`: `Writer.Input`, `Writer.Marker` and `Writer.Resize`.

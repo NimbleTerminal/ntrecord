@@ -91,6 +91,7 @@ type Action struct {
 	Count         int
 	Scope         string
 	Status        StatusCondition
+	Region        Region // with scope Region
 	Line, Column  int
 	Source        string
 }
@@ -328,11 +329,20 @@ func (p *parser) read(r io.Reader, name string, sourced bool) error {
 			if e != nil {
 				return fail(e)
 			}
-		case "Wait", "Wait+Line", "Wait+Screen":
+		case "Wait", "Wait+Line", "Wait+Screen", "Wait+Region":
 			a.Command = "Wait"
 			a.Scope = "Line"
-			if head == "Wait+Screen" {
+			switch head {
+			case "Wait+Screen":
 				a.Scope = "Screen"
+			case "Wait+Region":
+				a.Scope = "Region"
+				if s.end() || s.peek().line > t.line || s.peek().kind != 'w' {
+					return fail(fmt.Errorf("Wait+Region requires ROW,COL[,ROWS[,COLS]]"))
+				}
+				if a.Region, err = parseRegion(s.pop().text); err != nil {
+					return fail(err)
+				}
 			}
 			a.Text = p.tape.Config.WaitPattern
 			a.Duration = p.tape.Config.WaitTimeout
@@ -399,7 +409,7 @@ func isUnit(s string) bool {
 func isCommand(s string) bool {
 	head, _, _ := strings.Cut(s, "@")
 	switch head {
-	case "Output", "Require", "Env", "Source", "Set", "Type", "Sleep", "Hide", "Show", "Wait", "Wait+Line", "Wait+Screen", "Wait+Status", "Screenshot", "Copy", "Paste":
+	case "Output", "Require", "Env", "Source", "Set", "Type", "Sleep", "Hide", "Show", "Wait", "Wait+Line", "Wait+Screen", "Wait+Region", "Wait+Status", "Screenshot", "Copy", "Paste":
 		return true
 	}
 	return isKey(head)
