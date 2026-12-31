@@ -87,6 +87,13 @@ task demo:language
 
 `task ci` runs the same checks as GitHub Actions: formatting, module tidy and verify, race tests, external-module library tests, vet, and build. The workflow starts with no `.deps/`, then runs `task build`, `task ci`, `task demos`, and `task demo:video` on macOS and Linux, and finally checks that `task clean` followed by a rebuild works. It installs FFmpeg, sets `NTRECORD_REQUIRE_FFMPEG=1` so video tests cannot be skipped, and uploads the demo GIFs, MP4s, WebMs, and the language screenshot and text. The Makefile just calls Task.
 
+The macOS job starts only after the Linux one has passed, and only for pull requests, `main`, tags and runs started by hand. The repository variable `MACOS_RUNNER` names its Mac: `nomac` for [NoMac](https://nomac.app/docs/ci), which bills by the minute, or GitHub's `macos-26` while it is unset. To try a runner before moving to it, start a workflow by hand with its name:
+
+```sh
+gh workflow run test.yml -f runner=nomac
+gh workflow run release.yml -f runner=nomac   # package and smoke-test a snapshot; publishes nothing
+```
+
 What the tests cover:
 
 - **Rendering:** a base64 PNG fixture is written to the terminal and pixels are checked inside its placement. Further tests cover raw formats, replies, cropping, offsets, alpha, z-index, scrolling, deletion, and the lifetime of copied buffers.
@@ -96,7 +103,7 @@ What the tests cover:
 
 ## Deterministic rendering
 
-With system fallback disabled (`NTRECORD_FONT_PATH=`), a frame is a pure function of the terminal state and the embedded fonts, so the same state must draw the same pixels on macOS and Linux, amd64 and arm64. `render/golden_frames_test.go` checks this. It draws 15 scenarios (text styles, box drawing, themes and window decoration, fractional and 96 px fonts, shaped Unicode clusters, color emoji, spaced cell graphics, cursors, Kitty images and placeholders) and compares each frame's SHA-256 with `testdata/golden/frames.sha256`. The `golden` CI job runs it on four platforms, so all four must produce the committed hashes.
+With system fallback disabled (`NTRECORD_FONT_PATH=`), a frame is a pure function of the terminal state and the embedded fonts, so the same state must draw the same pixels on macOS and Linux, amd64 and arm64. `render/golden_frames_test.go` checks this. It draws 15 scenarios (text styles, box drawing, themes and window decoration, fractional and 96 px fonts, shaped Unicode clusters, color emoji, spaced cell graphics, cursors, Kitty images and placeholders) and compares each frame's SHA-256 with `testdata/golden/frames.sha256`. CI runs it on four platforms, three in the `golden` job and Apple silicon in the macOS test job, so all four must produce the committed hashes.
 
 ```sh
 task test:golden                                   # check the hashes
@@ -145,6 +152,8 @@ task release           # macOS: build an unsigned snapshot in dist/, publish not
 ```
 
 The release workflow packages pull requests that change the packaging, and it can be run by hand as a snapshot. It unpacks the archives on all four native platforms and checks the version, text GIFs, and Kitty PNG GIFs without installing libghostty. Pushing a `v*` tag publishes only after those checks and `task ci` pass. Snapshots and prereleases do not update Homebrew.
+
+Packaging the snapshot and smoke-testing it on Apple silicon use the Mac that `MACOS_RUNNER` names, because they hold no secret and nothing they build is shipped. The job that signs and publishes always runs on GitHub's own Mac and restores no Go build cache, which a test job may have filled on another company's machine.
 
 To publish a release, with `main` pushed and its `test` run green:
 

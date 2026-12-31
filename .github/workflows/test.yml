@@ -1,17 +1,34 @@
 name: test
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  # A run started by hand, on any branch. It gets a Mac, as a pull request does.
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: 'Runner for the macOS job (nomac, macos-26). Empty: the MACOS_RUNNER variable, else macos-26'
+        type: string
+        required: false
+# No job here may have a secret or a token that can write: the macOS job can run
+# on another company's Macs.
+permissions:
+  contents: read
+# A new push to a pull request cancels the run it replaces. Every other run has
+# a group of its own, so none of them is cancelled or kept waiting.
+concurrency:
+  group: test-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  test:
+  linux:
+    name: test (Linux)
+    runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
+    env: &test-env
       NTRECORD_REQUIRE_FFMPEG: '1'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-26]
-    runs-on: ${{ matrix.os }}
-    steps:
+    steps: &test-steps
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
@@ -29,6 +46,19 @@ jobs:
       - run: task clean:all
       - run: task build
       - run: task ci
+      # The golden job below has no Apple silicon Mac, so that platform is
+      # checked here, without the race detector, as the others are.
+      - name: Check the golden frames (macOS)
+        id: golden
+        if: runner.os == 'macOS'
+        run: task test:golden
+        env:
+          NTRECORD_GOLDEN_DUMP: ${{ github.workspace }}/golden-frames
+      - uses: actions/upload-artifact@v7
+        if: failure() && steps.golden.outcome == 'failure'
+        with:
+          name: golden-frames-macos-arm64
+          path: golden-frames
       - run: task demos
       - run: task demo:language
       - run: task demo:video
@@ -39,7 +69,7 @@ jobs:
           task build
       - uses: actions/upload-artifact@v7
         with:
-          name: demos-${{ matrix.os }}
+          name: demos-${{ runner.os }}
           path: |
             examples/*.gif
             examples/*.mp4
@@ -47,18 +77,37 @@ jobs:
             examples/language.png
             examples/language.txt
 
+  # The same steps on Apple silicon. Macs are scarce and may cost money, so this
+  # waits for Linux to pass, and a push to a branch other than main gets none
+  # until it is a pull request.
+  #
+  # Which Macs is a setting, not an edit: the repository variable MACOS_RUNNER
+  # names the runner (nomac for NoMac's), and with none set it is GitHub's own.
+  macos:
+    name: test (macOS)
+    needs: linux
+    if: github.event_name != 'push' || github.ref_type == 'tag' || github.ref == 'refs/heads/main'
+    runs-on: ${{ inputs.runner || vars.MACOS_RUNNER || 'macos-26' }}
+    timeout-minutes: 20
+    env: *test-env
+    steps: *test-steps
+
   # The same terminal state must draw the same pixels everywhere. Each platform
-  # checks the committed hashes in render/testdata/golden, so passing on
-  # all four means macOS and Linux, amd64 and arm64, render byte-identical frames.
+  # checks the committed hashes in render/testdata/golden. These three and the
+  # macOS job above cover macOS and Linux, amd64 and arm64, so when all four pass
+  # they render byte-identical frames. The Intel Mac is always GitHub's: NoMac
+  # has only Apple silicon.
   golden:
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-latest, ubuntu-24.04-arm, macos-26, macos-26-intel]
+        runner: [ubuntu-latest, ubuntu-24.04-arm, macos-26-intel]
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod

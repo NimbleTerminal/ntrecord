@@ -48,6 +48,12 @@ With `NTRECORD_FONT_PATH=` (bundled fonts only), a frame must be a pure function
 
 In the render path, wrap products that feed a sum as `float32(a*b)`: arm64 fuses multiply-add and amd64 does not, which changed glyph pixels (see `render/face.go`, `task test:fma`).
 
+## CI
+
+`.github/workflows/test.yml` tests on Linux, then on macOS, on the runner the repository variable `MACOS_RUNNER` names (`nomac`, billed by the minute, or GitHub's `macos-26` while it is unset). Don't set or delete the variable unless asked. A job with a secret, or a token that can write, names a GitHub runner, never uses the variable, and restores no build cache.
+
+Two differences from the NimbleTerminal project standards: the fallback is `macos-26`, not `macos-latest`, so that the macOS version changes on purpose; and the release workflow's `package` job uses a Mac without waiting for Linux, because only macOS has the SDK it needs.
+
 ## Pins and generated files
 
 - libghostty is pinned twice and must move together: the Ghostty commit in `scripts/native-common.sh` and the `go.mitchellh.com/libghostty` pseudo-version in `go.mod`. After a bump, run `task terminfo` (needs `tic`); a test fails if the embedded terminfo and its source disagree.
