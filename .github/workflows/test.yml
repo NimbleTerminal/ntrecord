@@ -34,7 +34,7 @@ jobs:
           go-version-file: go.mod
       - uses: go-task/setup-task@v2
         with:
-          version: 3.54.0
+          version: 3.55.0
       - name: Install video test dependencies (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
@@ -92,6 +92,28 @@ jobs:
     env: *test-env
     steps: *test-steps
 
+  # The tests on the oldest Go that go.mod allows, which importers may have. With
+  # GOTOOLCHAIN=local, setup-go installs the version of the go line rather than
+  # the toolchain line that every other job uses, and Go can't switch to another.
+  oldest-go:
+    name: test (oldest Go)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: go-task/setup-task@v2
+        with:
+          version: 3.55.0
+      - run: go version
+      - run: task test
+
   # The same terminal state must draw the same pixels everywhere. Each platform
   # checks the committed hashes in render/testdata/golden. These three and the
   # macOS job above cover macOS and Linux, amd64 and arm64, so when all four pass
@@ -113,7 +135,7 @@ jobs:
           go-version-file: go.mod
       - uses: go-task/setup-task@v2
         with:
-          version: 3.54.0
+          version: 3.55.0
       - run: task test:golden
         env:
           NTRECORD_GOLDEN_DUMP: ${{ github.workspace }}/golden-frames

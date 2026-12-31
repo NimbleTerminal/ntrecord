@@ -40,6 +40,18 @@
   a method per op, `Events`), with no cgo. `ntrecord ctl --info` now waits
   for a session that is starting.
 
+### Changed
+
+- Release binaries are built with Go 1.27.5 instead of 1.26.0. Building from source
+  and importing the Go packages still need only Go 1.26.
+- Update the terminal engine to `libghostty-vt` 1.1.0, which fixes a crash after a
+  program prints many hyperlinks and then inserts, deletes or scrolls lines.
+
+### Development
+
+- Update Zig to 0.17.1, pkgconf to 3.0.12, and in CI Task to 3.55.0, GoReleaser to
+  2.20.7 and Hugo to 0.172.2.
+
 ## `v0.4.0` (2026-12-13)
 
 ### Added

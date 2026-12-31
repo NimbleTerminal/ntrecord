@@ -18,7 +18,7 @@ task run -- examples/kitty.tape
 task demo:text
 ```
 
-The first build downloads **Zig 0.17.0** and **pkgconf 2.5.1** (both SHA-256 verified), builds pkgconf and the pinned libghostty-vt, and writes `./ntrecord`. Everything native lives in `.deps/`, which git ignores. Nothing needs sudo, a Homebrew Zig, shell profile changes, or `/tmp`. The first build needs network access and takes a few minutes; later builds reuse what it made. `task deps` runs the native setup on its own and passes Zig build flags after `--`. The build, test, and install tasks run it for you when the library is missing.
+The first build downloads **Zig 0.17.1** and **pkgconf 3.0.12** (both SHA-256 verified), builds pkgconf and the pinned libghostty-vt, and writes `./ntrecord`. Everything native lives in `.deps/`, which git ignores. Nothing needs sudo, a Homebrew Zig, shell profile changes, or `/tmp`. The first build needs network access and takes a few minutes; later builds reuse what it made. `task deps` runs the native setup on its own and passes Zig build flags after `--`. The build, test, and install tasks run it for you when the library is missing.
 
 Task sets `CGO_ENABLED=1`, finds the local pkgconf through `scripts/pkg-config.sh`, and adds the local library to `PKG_CONFIG_PATH`, keeping any path you already have. Without Task:
 
@@ -34,11 +34,13 @@ go run . examples/text.tape
 
 ### Pins
 
-Native setup downloads and builds Ghostty commit `eab9d18bcf61cf4899616fdc6ece62db7914f26d` (libghostty-vt 1.0) under `.deps/`. The Go binding is pinned in `go.mod` to commit `cb560b30038f` (pseudo-version `v0.0.0-20261210190507-cb560b30038f`), matching its CMake pin. Update the two together. Run `task deps` after changing the native pin to rebuild an existing installation. After a bump, run `task terminfo` to regenerate the embedded `xterm-ghostty` terminfo entry from the same Ghostty revision. It needs `tic` from ncurses, and a test fails if the entry and its source disagree.
+In `go.mod`, the `go` line is the oldest Go that the code needs. Everyone who imports the packages needs at least that, so raise it only when the code does. The `toolchain` line is the exact Go that CI and releases build with, and importers don't see it. Move it to each new Go patch release, because `setup-go` installs exactly what it says. A CI job runs the tests on the oldest Go too.
+
+Native setup downloads and builds Ghostty commit `58deb5fb92503433c9da25047f9e7932b0ef1a2c` (the `vt-1.1.0` release of libghostty-vt) under `.deps/`. The Go binding is pinned in `go.mod` to commit `cb560b30038f` (pseudo-version `v0.0.0-20261210190507-cb560b30038f`). Its CMake pin is three commits older than ours, which has the same functions in its headers and the 1.1.0 crash fix. Update the two together. Run `task deps` after changing the native pin to rebuild an existing installation. After a bump, run `task terminfo` to regenerate the embedded `xterm-ghostty` terminfo entry from the same Ghostty revision. It needs `tic` from ncurses, and a test fails if the entry and its source disagree.
 
 Tool versions, the source revision, and archive checksums are pinned in `scripts/native-common.sh` and `scripts/bootstrap-tools.sh`.
 
-To use an existing matching installation, set `PKG_CONFIG_PATH` to its `lib/pkgconfig` directory and `PKG_CONFIG` to your pkg-config executable. `GHOSTTY_PREFIX=/absolute/path` chooses another install prefix. `ZIG=/absolute/path/to/zig` overrides the downloaded compiler, which must report version 0.17.0.
+To use an existing matching installation, set `PKG_CONFIG_PATH` to its `lib/pkgconfig` directory and `PKG_CONFIG` to your pkg-config executable. `GHOSTTY_PREFIX=/absolute/path` chooses another install prefix. `ZIG=/absolute/path/to/zig` overrides the downloaded compiler, which must report version 0.17.1.
 
 ### Cleaning
 
@@ -144,7 +146,7 @@ A new guide page needs a `title` and a `weight` in its front matter, and a link 
 
 As with gloss, GoReleaser publishes archives and checksums to GitHub Releases and a `ntrecord` cask to `NimbleTerminal/homebrew-tap`. Release builds run on macOS with the Command Line Tools SDK. The pinned Zig compiler builds four separate static libghostty-vt archives, one per platform, and cgo links the matching one into each macOS and Linux binary, amd64 and arm64. Target-specific pkg-config paths keep the host library from being linked into a cross-compiled binary. Dependency licenses ship with each archive.
 
-With [GoReleaser](https://goreleaser.com/) 2.20.0 installed:
+With [GoReleaser](https://goreleaser.com/) 2.20.7 installed:
 
 ```sh
 task release-check

@@ -1,9 +1,9 @@
 # Shared by the native setup scripts. The caller supplies the repository root.
-zig_version=0.17.0
-pkgconf_version=2.5.1
-ghostty_revision=eab9d18bcf61cf4899616fdc6ece62db7914f26d
-ghostty_sha256=a4e00b555fa622118584f0c4cc2827bd48b6f0ac69a44daf4889ae748e2b040a
-pkgconf_sha256=cd05c9589b9f86ecf044c10a2269822bc9eb001eced2582cfffd658b0a50c243
+zig_version=0.17.1
+pkgconf_version=3.0.12
+ghostty_revision=58deb5fb92503433c9da25047f9e7932b0ef1a2c
+ghostty_sha256=586c5b87bff4e93322cb84e98f4144cd8c2832ced068234d7e032a53b3499cad
+pkgconf_sha256=0f97be8a3e716e5fb8b9269dc66585a5904a51e85086c160d37d4d5f7cd1c2df
 deps="$root/.deps"
 
 fail() { printf '%s\n' "$*" >&2; exit 1; }

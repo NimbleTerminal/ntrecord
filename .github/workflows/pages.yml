@@ -28,7 +28,10 @@ jobs:
           version: '3.x'
       - uses: peaceiris/actions-hugo@v3
         with:
-          hugo-version: '0.169.0'
+          # The newest that builds our revision of the theme. Hugo 0.173 needs
+          # hugo-book v0.16, which has no Sass, so assets/_custom.scss must be
+          # rewritten first; without it the site builds, but unbranded.
+          hugo-version: '0.172.2'
           extended: true
       - run: task docs:hugo:build
       - uses: actions/upload-pages-artifact@v5

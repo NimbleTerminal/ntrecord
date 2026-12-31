@@ -3,7 +3,8 @@ set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 . "$root/scripts/native-common.sh"
-# These pins match the Go binding's CMakeLists.txt. No system installation.
+# The Go binding's CMakeLists.txt names the revision it was made for; ours may
+# be a little newer (docs/development.md, Pins). No system installation.
 sh "$root/scripts/bootstrap-tools.sh"
 prefix="${GHOSTTY_PREFIX:-$deps/libghostty-vt}"
 case "$prefix" in /*) ;; *) fail 'GHOSTTY_PREFIX must be an absolute path.' ;; esac

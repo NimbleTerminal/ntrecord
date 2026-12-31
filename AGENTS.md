@@ -56,7 +56,8 @@ Two differences from the NimbleTerminal project standards: the fallback is `maco
 
 ## Pins and generated files
 
-- libghostty is pinned twice and must move together: the Ghostty commit in `scripts/native-common.sh` and the `go.mitchellh.com/libghostty` pseudo-version in `go.mod`. After a bump, run `task terminfo` (needs `tic`); a test fails if the embedded terminfo and its source disagree.
+- In `go.mod`, `go` is the oldest Go the code needs; raise it only when the code does. `toolchain` is the exact Go that CI and releases build with; move it to each new patch release.
+- libghostty is pinned twice and must move together: the Ghostty commit in `scripts/native-common.sh` and the `go.mitchellh.com/libghostty` pseudo-version in `go.mod`. The Ghostty commit may be a little newer than the one the binding names, if its headers have the same functions. After a bump, run `task terminfo` (needs `tic`); a test fails if the embedded terminfo and its source disagree.
 - `internal/tape/testdata/vhs` is the unmodified upstream VHS tape corpus, checked against a manifest of git blob SHAs; don't edit those files. Rejections are listed in `corpus_test.go`.
 
 ## Docs and skill
