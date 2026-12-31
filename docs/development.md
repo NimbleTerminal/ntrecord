@@ -136,7 +136,7 @@ The user guide is a [Hugo](https://gohugo.io) site in `docs/hugo`. It uses the [
 
 ```sh
 git submodule update --init   # once: fetch the theme
-task docs:hugo:serve          # live preview (needs hugo, extended)
+task docs:hugo:serve          # live preview (needs hugo and Dart Sass)
 task docs:hugo:build          # build into docs/hugo/public
 ```
 

@@ -32,7 +32,19 @@ jobs:
           # hugo-book v0.16, which has no Sass, so assets/_custom.scss must be
           # rewritten first; without it the site builds, but unbranded.
           hugo-version: '0.172.2'
-          extended: true
+      # The theme's stylesheet is Sass, and since 0.170 Hugo has no compiler of
+      # its own. The theme uses @import, which Dart Sass 3 removes.
+      - name: Install Dart Sass
+        env:
+          VERSION: '2.3.0'
+          SHA256: 984ea3cd59de90485452afba0676abcce7e7bc218c37257c81271fa7e34cd268
+        run: |
+          cd "$RUNNER_TEMP"
+          archive="dart-sass-$VERSION-linux-x64.tar.gz"
+          curl -fsSL --retry 3 -o "$archive" "https://github.com/sass/dart-sass/releases/download/$VERSION/$archive"
+          echo "$SHA256  $archive" | sha256sum --check
+          tar -xzf "$archive"
+          echo "$RUNNER_TEMP/dart-sass" >> "$GITHUB_PATH"
       - run: task docs:hugo:build
       - uses: actions/upload-pages-artifact@v5
         with:

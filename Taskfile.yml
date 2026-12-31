@@ -188,7 +188,7 @@ tasks:
     cmds: [./ntrecord examples/language.tape]
 
   docs:hugo:serve:
-    desc: Serve the user guide while editing it (needs hugo, extended; run `git submodule update --init` once)
+    desc: Serve the user guide while editing it (needs hugo and Dart Sass; run `git submodule update --init` once)
     dir: docs/hugo
     cmds: [hugo serve]
   docs:hugo:build:
