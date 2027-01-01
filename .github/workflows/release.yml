@@ -113,6 +113,7 @@ jobs:
       contents: write
     outputs:
       checksums: ${{ steps.checksums.outputs.list }}
+      checksums_sha256: ${{ steps.checksums.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -151,9 +152,11 @@ jobs:
             echo 'list<<END_OF_CHECKSUMS'
             cat dist/checksums.txt
             echo 'END_OF_CHECKSUMS'
+            echo "sha256=$(shasum -a 256 < dist/checksums.txt | cut -d ' ' -f 1)"
           } >> "$GITHUB_OUTPUT"
 
-  # Signed build provenance for every archive, Linux and macOS. Check one with
+  # Signed build provenance for every archive, Linux and macOS, and for
+  # checksums.txt. Check one with
   # `gh attestation verify ARCHIVE --repo NimbleTerminal/ntrecord`. It is a job of
   # its own so that only it may ask for a signing identity, and so that it can be
   # run again if it fails after the release is published.
@@ -174,3 +177,7 @@ jobs:
       - uses: actions/attest-build-provenance@v4
         with:
           subject-checksums: checksums.txt
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: checksums.txt
+          subject-digest: sha256:${{ needs.release.outputs.checksums_sha256 }}

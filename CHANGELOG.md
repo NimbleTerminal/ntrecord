@@ -42,7 +42,8 @@
 
 ### Changed
 
-- Every release archive has a signed build provenance attestation. Check one with
+- Every release archive, and `checksums.txt`, has a signed build provenance
+  attestation. Check one with
   `gh attestation verify ARCHIVE --repo NimbleTerminal/ntrecord`.
 - Release binaries are built with Go 1.27.5 instead of 1.26.0. Building from source
   and importing the Go packages still need only Go 1.26.
