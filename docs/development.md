@@ -174,7 +174,7 @@ To publish a release, with `main` pushed and its `test` run green:
    awk '/^## `v0.2.0`/{f=1;next} /^## /{f=0} f' CHANGELOG.md | gh release edit v0.2.0 --notes-file -
    ```
 
-5. Check the result: `gh release view v0.2.0`, then `brew update && brew upgrade ntrecord && ntrecord --version`.
+5. Check the result: `gh release view v0.2.0`, then `gh attestation verify ARCHIVE --repo NimbleTerminal/ntrecord` on a downloaded archive, then `brew update && brew upgrade ntrecord && ntrecord --version`.
 
 A tag with a suffix, such as `v0.2.0-rc.1`, publishes a prerelease and leaves Homebrew alone.
 
@@ -188,7 +188,7 @@ Never move or reuse a pushed tag. The Go module proxy keeps the first version it
 Set the same repository secrets as gloss before publishing:
 
 - `HOMEBREW_TAP_GITHUB_TOKEN`: a token with contents write access to `NimbleTerminal/homebrew-tap`. GitHub supplies `GITHUB_TOKEN` for this repository's release.
-- For signed and notarized macOS binaries: `MACOS_SIGN_P12`, `MACOS_SIGN_PASSWORD`, `MACOS_NOTARY_KEY`, `MACOS_NOTARY_KEY_ID`, and `MACOS_NOTARY_ISSUER_ID`. Signing is on when `MACOS_SIGN_P12` is set, and local snapshots skip it.
+- For signed and notarized macOS binaries: `MACOS_SIGN_P12`, `MACOS_SIGN_PASSWORD`, `MACOS_NOTARY_KEY`, `MACOS_NOTARY_KEY_ID`, and `MACOS_NOTARY_ISSUER_ID`. Without them the release stops before it publishes anything. Snapshots are not signed.
 
 ## Asciicast
 

@@ -42,6 +42,8 @@
 
 ### Changed
 
+- Every release archive has a signed build provenance attestation. Check one with
+  `gh attestation verify ARCHIVE --repo NimbleTerminal/ntrecord`.
 - Release binaries are built with Go 1.27.5 instead of 1.26.0. Building from source
   and importing the Go packages still need only Go 1.26.
 - Update the terminal engine to `libghostty-vt` 1.1.0, which fixes a crash after a
@@ -49,6 +51,7 @@
 
 ### Development
 
+- A release stops when its macOS program cannot be signed and notarized.
 - Update Zig to 0.17.1, pkgconf to 3.0.12, and in CI Task to 3.55.0, GoReleaser to
   2.20.7 and Hugo to 0.172.2.
 
