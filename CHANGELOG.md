@@ -55,6 +55,9 @@
 - A tiny PNG that declares a huge picture no longer takes gigabytes of memory to
   record, render or play: a picture over the 64 MiB image limit, which was never
   shown, is now refused before it is decoded.
+- File names, patterns and other text from a tape can no longer send escape
+  sequences to your terminal through ntrecord's messages. Control characters in
+  them are shown as `\x1b`.
 
 ### Development
 

@@ -467,7 +467,7 @@ func ctlCommand(args []string, stdout, stderr io.Writer) error {
 			return ctlError(err)
 		}
 		defer ev.Close()
-		enc := json.NewEncoder(stdout)
+		enc := json.NewEncoder(jsonWriter{stdout})
 		enc.SetEscapeHTML(false)
 		for {
 			e, err := ev.Next()
@@ -501,7 +501,7 @@ func ctlCommand(args []string, stdout, stderr io.Writer) error {
 		}
 		if errors.As(err, &e) || err == nil {
 			b, _ := json.Marshal(resp)
-			fmt.Fprintf(stdout, "%s\n", b)
+			fmt.Fprintf(jsonWriter{stdout}, "%s\n", b)
 		}
 	} else if err == nil {
 		printResult(stdout, op, result)
@@ -585,6 +585,6 @@ func printResult(w io.Writer, op string, raw json.RawMessage) {
 			fmt.Fprintf(w, "rev %v\n", m["rev"])
 		}
 	default:
-		fmt.Fprintln(w, string(raw))
+		fmt.Fprintln(jsonWriter{w}, string(raw))
 	}
 }

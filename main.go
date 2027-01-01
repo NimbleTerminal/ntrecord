@@ -28,7 +28,7 @@ func main() {
 	signal.Notify(sigpipe, syscall.SIGPIPE)
 	defer signal.Stop(sigpipe)
 	if err := run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
-		fmt.Fprintln(os.Stderr, "ntrecord:", err)
+		fmt.Fprintln(os.Stderr, "ntrecord:", printable(err.Error()))
 		var ce *codedError
 		if errors.As(err, &ce) {
 			os.Exit(ce.code)
@@ -197,7 +197,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	for _, path := range opts.Config.Destinations() {
-		fmt.Fprintln(stderr, "Wrote", path)
+		fmt.Fprintln(stderr, "Wrote", printable(path))
 	}
 	return nil
 }
@@ -212,19 +212,19 @@ func validate(paths []string, stdout, stderr io.Writer) error {
 	for _, path := range paths {
 		t, err := tape.ParseFile(path)
 		if err != nil { // already names the file, line and column
-			fmt.Fprintln(stderr, err)
+			fmt.Fprintln(stderr, printable(err.Error()))
 			failed++
 			continue
 		}
 		t.Config.Version = version
 		s, err := record.Validate(t)
 		if err != nil {
-			fmt.Fprintf(stderr, "%s: %v\n", path, err)
+			fmt.Fprintln(stderr, printable(fmt.Sprintf("%s: %v", path, err)))
 			failed++
 			continue
 		}
 		fmt.Fprintf(stdout, "%s: ok — %d commands · %dx%d cells, %dx%d px · outputs: %s\n",
-			path, s.Commands, s.Cols, s.Rows, s.Width, s.Height, strings.Join(s.Outputs, ", "))
+			printable(path), s.Commands, s.Cols, s.Rows, s.Width, s.Height, printable(strings.Join(s.Outputs, ", ")))
 	}
 	if failed > 0 {
 		return fmt.Errorf("%d of %d tapes invalid", failed, len(paths))

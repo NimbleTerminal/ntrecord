@@ -59,6 +59,6 @@ func renderCast(ctx context.Context, args []string, stderr io.Writer) error {
 	if err := record.RenderCast(ctx, src, c); err != nil {
 		return err
 	}
-	fmt.Fprintln(stderr, "Wrote", c.Output)
+	fmt.Fprintln(stderr, "Wrote", printable(c.Output))
 	return nil
 }
