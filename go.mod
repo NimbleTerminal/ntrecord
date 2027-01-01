@@ -5,7 +5,7 @@ go 1.26.0
 toolchain go1.27.5
 
 require (
-	github.com/creack/pty v1.1.24
+	github.com/creack/pty v1.1.25
 	github.com/go-text/typesetting v0.3.5
 	go.mitchellh.com/libghostty v0.0.0-20261210190507-cb560b30038f
 	golang.org/x/image v0.49.0
