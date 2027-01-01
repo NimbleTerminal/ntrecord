@@ -88,7 +88,7 @@ These parts of the protocol are supported:
 - Unicode placeholders (`U=1`). Image and placement IDs are read from the cell colors, row and column diacritics are honored, and omitted coordinates are inherited from the previous cell. Each image fits its virtual grid with its aspect ratio kept and is clipped to the cells that name it. Erasing or scrolling those cells updates the image.
 - Replies to device attribute, size, and Kitty graphics (`a=q`) queries, written back to the program.
 
-The terminal gives Kitty images 64 MiB of storage. Image pixels and placement geometry are copied out of libghostty after every write, before the terminal changes again, and frames are composited only from those copies. Memory borrowed from C is never kept across writes.
+The terminal gives Kitty images 64 MiB of storage, at four bytes a pixel for PNG (4096×4096 fills it). A PNG over that is refused from its header, before it is decoded. Image pixels and placement geometry are copied out of libghostty after every write, before the terminal changes again, and frames are composited only from those copies. Memory borrowed from C is never kept across writes.
 
 Not supported: animation frames, relative placements, and shared-memory, regular-file, and temporary-file transfer. The file and shared-memory transports are turned off. libghostty may understand more of the protocol than this, but only what is listed is part of what ntrecord promises. Repeated PNG transfers do animate; what is missing is Kitty's separate animation-frame protocol.
 

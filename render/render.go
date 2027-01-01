@@ -13,11 +13,10 @@ import (
 	"time"
 
 	vt "go.mitchellh.com/libghostty"
-	syspng "go.mitchellh.com/libghostty/sys/png"
 	xdraw "golang.org/x/image/draw"
 )
 
-var initPNG = sync.OnceValue(func() error { return vt.SysSetDecodePng(syspng.Decode) })
+var initPNG = sync.OnceValue(func() error { return vt.SysSetDecodePng(decodePNG) })
 
 type placement struct {
 	image    *image.NRGBA // Go-owned; no borrowed data escapes snapshotImages.
@@ -181,7 +180,7 @@ func New(c Config) (_ *Renderer, err error) {
 	if err != nil {
 		return nil, err
 	}
-	limit := uint64(64 * 1024 * 1024)
+	limit := uint64(imageStorageLimit)
 	if err = r.term.SetKittyImageStorageLimit(&limit); err != nil {
 		return nil, err
 	}

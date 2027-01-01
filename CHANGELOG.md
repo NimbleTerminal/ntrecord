@@ -50,6 +50,12 @@
 - Update the terminal engine to `libghostty-vt` 1.1.0, which fixes a crash after a
   program prints many hyperlinks and then inserts, deletes or scrolls lines.
 
+### Fixed
+
+- A tiny PNG that declares a huge picture no longer takes gigabytes of memory to
+  record, render or play: a picture over the 64 MiB image limit, which was never
+  shown, is now refused before it is decoded.
+
 ### Development
 
 - A release stops when its macOS program cannot be signed and notarized.
