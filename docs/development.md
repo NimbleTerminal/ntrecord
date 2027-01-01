@@ -176,7 +176,14 @@ To publish a release, with `main` pushed and its `test` run green:
 
 5. Check the result: `gh release view v0.2.0`, then `brew update && brew upgrade ntrecord && ntrecord --version`.
 
-A tag with a suffix, such as `v0.2.0-rc.1`, publishes a prerelease and leaves Homebrew alone. If the workflow fails before publishing, fix the problem on `main`, then move the tag: `git tag -d v0.2.0 && git push origin :v0.2.0`, and tag again.
+A tag with a suffix, such as `v0.2.0-rc.1`, publishes a prerelease and leaves Homebrew alone.
+
+If the workflow fails before publishing:
+
+- When the runner or the network was at fault, rerun what failed: `gh run rerun RUN-ID --failed`.
+- When something needs fixing, fix it on `main`, change the changelog heading to the next version, and tag that.
+
+Never move or reuse a pushed tag. The Go module proxy keeps the first version it saw, so people would get different code for the same version.
 
 Set the same repository secrets as gloss before publishing:
 
